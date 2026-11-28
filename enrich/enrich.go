@@ -7,12 +7,28 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/egress"
 )
+
+// DefaultTargetUserAgent is a mainstream desktop browser User-Agent. Probes
+// sent to targets carry no tool-identifying string.
+const DefaultTargetUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+
+// TargetUserAgent is the User-Agent for requests to targets: ARTEX_TARGET_USER_AGENT
+// when set (the same variable the egress proxy uses), else DefaultTargetUserAgent.
+func TargetUserAgent() string {
+	ua := strings.TrimSpace(os.Getenv("ARTEX_TARGET_USER_AGENT"))
+	if ua == "" || strings.ContainsFunc(ua, unicode.IsControl) {
+		return DefaultTargetUserAgent
+	}
+	return ua
+}
 
 // Fact is one piece of reconnaissance intelligence tied to a parent asset.
 type Fact struct {
@@ -195,7 +211,7 @@ func probeHTTP(ctx context.Context, host string, port int, scheme, parent string
 	if err != nil {
 		return
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; enricher/1.0)")
+	req.Header.Set("User-Agent", TargetUserAgent())
 
 	resp, err := client.Do(req)
 	if err != nil {
