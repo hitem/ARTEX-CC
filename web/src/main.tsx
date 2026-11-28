@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import App from './App'
 import { installEngagementFetch } from './lib/engagement'
+import { installStaleChunkRecovery } from './lib/staleChunk'
+
+installStaleChunkRecovery()
 
 const queryClient = new QueryClient({
   defaultOptions: {

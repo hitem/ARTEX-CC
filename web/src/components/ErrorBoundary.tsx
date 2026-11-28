@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { isChunkLoadError, reloadOnceForStaleChunk } from '../lib/staleChunk'
 
 interface Props {
   children: ReactNode
@@ -21,6 +22,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('ErrorBoundary caught:', error, info.componentStack)
+    // a lazy page from a previous build: reload to pick up the current one
+    if (isChunkLoadError(error)) reloadOnceForStaleChunk()
   }
 
   render() {
