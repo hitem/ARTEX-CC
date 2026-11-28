@@ -3,6 +3,7 @@ import { Button } from '../ui/button'
 import { Separator } from '../ui/separator'
 import { Kbd } from '../ui/kbd'
 import { usePreferences, type ThemeMode } from '../../stores/preferences'
+import { EngagementPicker } from '../EngagementPicker'
 
 const nextTheme: Record<ThemeMode, ThemeMode> = { light: 'dark', dark: 'system', system: 'light' }
 const themeIcon = { light: Sun, dark: Moon, system: Monitor }
@@ -23,6 +24,7 @@ export function Header({ onToggleSidebar, onOpenPalette }: HeaderProps) {
           <Menu className="size-4" />
         </Button>
         <Separator orientation="vertical" className="mx-2 data-vertical:h-4" />
+        <EngagementPicker />
         <Button
           variant="ghost"
           size="sm"

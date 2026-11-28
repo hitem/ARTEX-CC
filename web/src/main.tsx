@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import App from './App'
+import { installEngagementFetch } from './lib/engagement'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,8 +30,10 @@ function render() {
 if (import.meta.env.MODE === 'demo') {
   import('./demo/transport').then(m => {
     m.installDemoTransport()
+    installEngagementFetch()
     render()
   })
 } else {
+  installEngagementFetch()
   render()
 }

@@ -33,7 +33,7 @@ func (a *API) findingTimestamps(ctx context.Context) map[int64]time.Time {
 	}
 	rows, err := q.QueryContext(ctx,
 		`SELECT f.id, f.created_at FROM findings f JOIN tasks t ON t.id = f.task_id WHERE t.exploration_id = $1`,
-		a.explorationID)
+		a.eid(ctx))
 	if err != nil {
 		return nil
 	}
@@ -50,7 +50,7 @@ func (a *API) findingTimestamps(ctx context.Context) map[int64]time.Time {
 }
 
 func (a *API) handleFindings(w http.ResponseWriter, r *http.Request) {
-	findings, err := a.store.ListFindings(r.Context(), a.explorationID)
+	findings, err := a.store.ListFindings(r.Context(), a.eid(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -76,7 +76,7 @@ func (a *API) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid finding id")
 		return
 	}
-	findings, err := a.store.ListFindings(r.Context(), a.explorationID)
+	findings, err := a.store.ListFindings(r.Context(), a.eid(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -12,11 +12,13 @@ import { cn } from './lib/utils'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { useDocumentTitle } from './hooks/useDocumentTitle'
 import { useSSERefresh } from './hooks/useSSERefresh'
+import { useEngagementSync } from './lib/engagement'
 import { AUTH_REQUIRED_EVENT, checkAuthStatus } from './lib/auth'
 import { Dashboard } from './pages/Dashboard'
 import { DemoBanner } from './demo/DemoBanner'
 
 const Tasks = lazy(() => import('./pages/Tasks'))
+const Engagements = lazy(() => import('./pages/Engagements'))
 const Commands = lazy(() => import('./pages/Commands'))
 const Usage = lazy(() => import('./pages/Usage'))
 const Workspace = lazy(() => import('./pages/Workspace'))
@@ -56,6 +58,7 @@ function PageLoader() {
 
 function MainLayout() {
   useSSERefresh()
+  useEngagementSync()
   useKeyboardShortcuts()
   useDocumentTitle()
 
@@ -113,6 +116,7 @@ function MainLayout() {
                 <Route path="/credentials" element={<Credentials />} />
                 <Route path="/report" element={<Report />} />
                 <Route path="/tasks" element={<Tasks />} />
+                <Route path="/engagements" element={<Engagements />} />
                 <Route path="/chat" element={<Chat />} />
                 <Route path="/agents" element={<Agents />} />
                 <Route path="/mcp-servers" element={<Mcp />} />

@@ -25,7 +25,7 @@ func (a *API) handleCoverage(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	stats, err := cs.CoverageStats(a.taskID)
+	stats, err := cs.CoverageStats(a.tid(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -34,7 +34,7 @@ func (a *API) handleCoverage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleCoverageGaps(w http.ResponseWriter, r *http.Request) {
-	gaps, err := a.store.ListCoverageGaps(r.Context(), a.taskID, a.explorationID)
+	gaps, err := a.store.ListCoverageGaps(r.Context(), a.tid(r.Context()), a.eid(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

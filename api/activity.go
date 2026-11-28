@@ -21,7 +21,7 @@ func (a *API) handleActivity(w http.ResponseWriter, r *http.Request) {
 			filter.NodeID = n
 		}
 	}
-	activity, err := a.store.ListActivity(r.Context(), a.explorationID, filter)
+	activity, err := a.store.ListActivity(r.Context(), a.eid(r.Context()), filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -22,20 +22,20 @@ func (a *API) registerEngagementRoutes(mux *http.ServeMux) {
 
 func (a *API) handleEngagement(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	overview, err := a.store.GraphOverview(ctx, a.explorationID)
+	overview, err := a.store.GraphOverview(ctx, a.eid(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	desc, goal, _ := a.store.Root(ctx, a.explorationID)
+	desc, goal, _ := a.store.Root(ctx, a.eid(r.Context()))
 
 	// Flatten the overview into the top-level response so the frontend
 	// can read fields like goals, open_intents, etc. directly.
 	flat := map[string]any{}
 	b, _ := json.Marshal(overview)
 	json.Unmarshal(b, &flat)
-	flat["task_id"] = a.taskID
-	flat["exploration_id"] = a.explorationID
+	flat["task_id"] = a.tid(r.Context())
+	flat["exploration_id"] = a.eid(r.Context())
 	flat["description"] = desc
 	flat["goal"] = goal
 	writeJSON(w, http.StatusOK, flat)
@@ -43,12 +43,12 @@ func (a *API) handleEngagement(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) handleGraph(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	nodes, err := a.store.ListNodes(ctx, a.explorationID, "", 0)
+	nodes, err := a.store.ListNodes(ctx, a.eid(r.Context()), "", 0)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	edges, err := a.store.Edges(ctx, a.explorationID, 0)
+	edges, err := a.store.Edges(ctx, a.eid(r.Context()), 0)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -89,7 +89,7 @@ func (a *API) handleReopenNode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("reason is longer than %d characters", maxReopenReason))
 		return
 	}
-	res, err := a.store.ReopenNode(r.Context(), a.explorationID, id, "web-ui", reason)
+	res, err := a.store.ReopenNode(r.Context(), a.eid(r.Context()), id, "web-ui", reason)
 	switch {
 	case errors.Is(err, tools.ErrNodeNotFound):
 		writeError(w, http.StatusNotFound, "node not found")
@@ -128,7 +128,7 @@ func (a *API) handleSearch(w http.ResponseWriter, r *http.Request) {
 	ql := strings.ToLower(q)
 	var results []searchResult
 
-	findings, err := a.store.ListFindings(ctx, a.explorationID)
+	findings, err := a.store.ListFindings(ctx, a.eid(r.Context()))
 	if err == nil {
 		n := 0
 		for _, f := range findings {
@@ -149,7 +149,7 @@ func (a *API) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	assets, _, err := a.store.ListAssets(ctx, tools.AssetFilter{
-		TaskID: a.taskID,
+		TaskID: a.tid(r.Context()),
 		DSL:    q,
 		Limit:  5,
 	})
@@ -165,7 +165,7 @@ func (a *API) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	nodes, err := a.store.ListNodes(ctx, a.explorationID, "", 0)
+	nodes, err := a.store.ListNodes(ctx, a.eid(r.Context()), "", 0)
 	if err == nil {
 		n := 0
 		for _, nd := range nodes {

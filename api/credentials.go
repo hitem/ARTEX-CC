@@ -9,7 +9,7 @@ func (a *API) registerCredentialsRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) handleCredentials(w http.ResponseWriter, r *http.Request) {
-	creds, err := a.store.ListCredentials(r.Context(), a.taskID)
+	creds, err := a.store.ListCredentials(r.Context(), a.tid(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

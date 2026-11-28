@@ -17,7 +17,7 @@ func (a *API) registerAssetsRoutes(mux *http.ServeMux) {
 
 func (a *API) handleAssets(w http.ResponseWriter, r *http.Request) {
 	filter := tools.AssetFilter{
-		TaskID: a.taskID,
+		TaskID: a.tid(r.Context()),
 		DSL:    r.URL.Query().Get("dsl"),
 		Type:   r.URL.Query().Get("type"),
 		Limit:  parseIntParam(r, "limit", 50),
@@ -40,7 +40,7 @@ func (a *API) handleAssetDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid asset id")
 		return
 	}
-	filter := tools.AssetFilter{TaskID: a.taskID, ID: id, Limit: 1}
+	filter := tools.AssetFilter{TaskID: a.tid(r.Context()), ID: id, Limit: 1}
 	assets, _, err := a.store.ListAssets(r.Context(), filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -73,7 +73,7 @@ func (a *API) handleAssetFindings(w http.ResponseWriter, r *http.Request) {
 		JOIN tasks t ON t.id = f.task_id
 		WHERE t.exploration_id = $1
 		  AND f.asset_ids @> $2::jsonb
-		ORDER BY f.created_at DESC`, a.explorationID, assetIDJSON)
+		ORDER BY f.created_at DESC`, a.eid(r.Context()), assetIDJSON)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

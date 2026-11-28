@@ -18,7 +18,7 @@ func (a *API) registerScopeRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) handleScope(w http.ResponseWriter, r *http.Request) {
-	entries, err := a.store.ListScopeEntries(r.Context(), a.taskID)
+	entries, err := a.store.ListScopeEntries(r.Context(), a.tid(r.Context()))
 	if err != nil {
 		slog.Error("list scope", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -37,7 +37,7 @@ func (a *API) handleAddScope(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "kind and value are required")
 		return
 	}
-	if _, err := a.store.AddTaskScope(r.Context(), a.taskID, strings.TrimSpace(body.Kind), body.Value, body.Reason, "manual"); err != nil {
+	if _, err := a.store.AddTaskScope(r.Context(), a.tid(r.Context()), strings.TrimSpace(body.Kind), body.Value, body.Reason, "manual"); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -60,7 +60,7 @@ func (a *API) changeScope(w http.ResponseWriter, r *http.Request, action string,
 		writeError(w, http.StatusBadRequest, "invalid scope entry")
 		return
 	}
-	err := change(r.Context(), a.taskID, table, id)
+	err := change(r.Context(), a.tid(r.Context()), table, id)
 	switch {
 	case errors.Is(err, tools.ErrScopeEntryNotFound):
 		writeError(w, http.StatusNotFound, err.Error())

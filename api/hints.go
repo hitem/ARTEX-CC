@@ -19,7 +19,7 @@ func (a *API) registerHintsRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) handleListHints(w http.ResponseWriter, r *http.Request) {
-	hints, err := a.store.ListHints(r.Context(), a.explorationID)
+	hints, err := a.store.ListHints(r.Context(), a.eid(r.Context()))
 	if err != nil {
 		slog.Error("list hints", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -44,7 +44,7 @@ func (a *API) handleAddHint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "text is required")
 		return
 	}
-	id, err := tools.AddHint(r.Context(), a.store, a.explorationID, body.Text, body.ExpiresAt, tools.OriginWebUI, nil)
+	id, err := tools.AddHint(r.Context(), a.store, a.eid(r.Context()), body.Text, body.ExpiresAt, tools.OriginWebUI, nil)
 	if errors.Is(err, tools.ErrInvalidHint) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -76,7 +76,7 @@ func (a *API) handleReactivateHint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("reason is longer than %d characters", tools.MaxHintNote))
 		return
 	}
-	err := a.store.ReactivateHint(r.Context(), a.explorationID, id, "web-ui", reason)
+	err := a.store.ReactivateHint(r.Context(), a.eid(r.Context()), id, "web-ui", reason)
 	switch {
 	case errors.Is(err, tools.ErrNodeNotFound), errors.Is(err, tools.ErrNotHint):
 		writeError(w, http.StatusNotFound, "hint not found")

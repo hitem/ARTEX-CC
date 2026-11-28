@@ -8,6 +8,7 @@ import {
   GitBranch,
   Globe,
   KeyRound,
+  Layers,
   LayoutDashboard,
   MessageSquare,
   Plug,
@@ -53,6 +54,7 @@ export const navGroups: NavGroup[] = [
   {
     label: 'Operations',
     items: [
+      { to: '/engagements', icon: Layers, label: 'Engagements' },
       { to: '/tasks', icon: ClipboardList, label: 'Tasks' },
       { to: '/commands', icon: Terminal, label: 'Commands' },
       { to: '/usage', icon: BarChart3, label: 'Usage' },

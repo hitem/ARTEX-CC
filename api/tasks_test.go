@@ -130,7 +130,7 @@ func TestHandleTasks_WithTaskGetter(t *testing.T) {
 
 func TestCoveragePct_NoInterface(t *testing.T) {
 	a := newTestAPI(&mockStore{})
-	if pct := a.coveragePct(); pct != 0 {
+	if pct := a.coveragePct(1); pct != 0 {
 		t.Fatalf("want 0, got %d", pct)
 	}
 }
@@ -138,7 +138,7 @@ func TestCoveragePct_NoInterface(t *testing.T) {
 func TestCoveragePct_Error(t *testing.T) {
 	ms := &mockCoverageStore{statsErr: errTestTask}
 	a := New(ms, nil, 1, 10)
-	if pct := a.coveragePct(); pct != 0 {
+	if pct := a.coveragePct(1); pct != 0 {
 		t.Fatalf("want 0, got %d", pct)
 	}
 }
@@ -146,7 +146,7 @@ func TestCoveragePct_Error(t *testing.T) {
 func TestCoveragePct_Empty(t *testing.T) {
 	ms := &mockCoverageStore{stats: &store.CoverageStats{}}
 	a := New(ms, nil, 1, 10)
-	if pct := a.coveragePct(); pct != 0 {
+	if pct := a.coveragePct(1); pct != 0 {
 		t.Fatalf("want 0, got %d", pct)
 	}
 }

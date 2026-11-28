@@ -137,5 +137,5 @@ func (a *API) Handler() http.Handler {
 	}
 	a.registerToolsRoutes(mux)
 	a.registerAuthRoutes(mux)
-	return sameOriginWrites(a.allowedHosts, a.authMiddleware(mux))
+	return sameOriginWrites(a.allowedHosts, a.authMiddleware(a.scopeMiddleware(mux)))
 }
