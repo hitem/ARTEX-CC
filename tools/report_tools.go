@@ -51,6 +51,7 @@ func makeGenerateReport(store Store, taskID, explorationID int64) Tool {
 
 					SupersededByReopen: f.SupersededByReopen,
 				}
+				reportFindings[i].Status, reportFindings[i].ResolvedAt, reportFindings[i].ResolutionNote = f.Status, f.ResolvedAt, f.ResolutionNote
 			}
 
 			changes, err := store.ListTargetChanges(ctx, explorationID, false)

@@ -62,6 +62,8 @@ const finding: Record<string, StatusMeta> = {
   ignored: { label: "Ignored", tone: "neutral" },
   duplicate: { label: "Duplicate", tone: "neutral" },
   risk_accepted: { label: "Risk accepted", tone: "violet" },
+  remediated: { label: "Remediated", tone: "green" },
+  accepted_risk: { label: "Accepted risk", tone: "violet" },
 };
 
 const agent: Record<string, StatusMeta> = {

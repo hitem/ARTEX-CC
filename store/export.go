@@ -305,7 +305,7 @@ func (s *Store) exportAssets(ctx context.Context, taskID int64) ([]map[string]an
 func (s *Store) exportFindings(ctx context.Context, taskID int64) ([]map[string]any, error) {
 	rows, err := s.QueryContext(ctx,
 		`SELECT id, node_id, vulnclass, name, severity, summary, evidence, worker, asset_ids, status,
-		        merged_into, dismissed, dismiss_reason
+		        merged_into, dismissed, dismiss_reason, resolved_at, resolution_note
 		 FROM findings WHERE task_id = $1 ORDER BY id`, taskID)
 	if err != nil {
 		return nil, err
@@ -319,8 +319,10 @@ func (s *Store) exportFindings(ctx context.Context, taskID int64) ([]map[string]
 		var vulnclass, name, severity, summary, evidence, worker, status, dismissReason string
 		var assetIDs json.RawMessage
 		var dismissed bool
+		var resolvedAt sql.NullTime
+		var resolutionNote string
 		if err := rows.Scan(&id, &nodeID, &vulnclass, &name, &severity, &summary, &evidence, &worker,
-			&assetIDs, &status, &mergedInto, &dismissed, &dismissReason); err != nil {
+			&assetIDs, &status, &mergedInto, &dismissed, &dismissReason, &resolvedAt, &resolutionNote); err != nil {
 			return nil, err
 		}
 		m := map[string]any{
@@ -355,6 +357,7 @@ func (s *Store) exportFindings(ctx context.Context, taskID int64) ([]map[string]
 			m["dismissed"] = true
 			m["dismiss_reason"] = dismissReason
 		}
+		exportFindingResolution(m, resolvedAt, resolutionNote)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -784,14 +787,15 @@ func (s *Store) ImportEngagementData(ctx context.Context, data *tools.Engagement
 
 		var newID int64
 		if err := tx.QueryRowContext(ctx,
-			`INSERT INTO findings(task_id, node_id, vulnclass, name, severity, summary, evidence, worker, asset_ids, status, report, dismissed, dismiss_reason)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '', $11, $12) RETURNING id`,
+			`INSERT INTO findings(task_id, node_id, vulnclass, name, severity, summary, evidence, worker, asset_ids, status, report, dismissed, dismiss_reason, resolved_at, resolution_note)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '', $11, $12, $13, $14) RETURNING id`,
 			taskID, nullID(newNodeID),
 			exportMapString(f, "vulnclass"), exportMapString(f, "name"),
 			exportMapString(f, "severity"), exportMapString(f, "summary"),
 			exportMapString(f, "evidence"), exportMapString(f, "worker"),
 			assetIDsJSON, exportMapString(f, "status"),
 			dismissed, exportMapString(f, "dismiss_reason"),
+			importResolvedAt(f), exportMapString(f, "resolution_note"),
 		).Scan(&newID); err != nil {
 			return 0, 0, fmt.Errorf("import finding: %w", err)
 		}

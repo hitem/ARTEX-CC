@@ -12,6 +12,7 @@ func RegisterFindingTools(reg *Registry, store Store, taskID, explorationID int6
 	reg.Register(makeListFindings(store, explorationID))
 	reg.Register(makeMergeFindings(store))
 	reg.Register(makeDismissFinding(store))
+	registerFindingResolutionTools(reg, store, explorationID)
 }
 
 func makeReportFinding(store Store, taskID, explorationID int64) Tool {

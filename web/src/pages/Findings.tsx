@@ -20,6 +20,8 @@ import { generateReport } from '../lib/report'
 import type { Finding, Severity } from '../lib/types'
 import { timeAgo } from '../lib/format'
 import { cn } from '../lib/utils'
+import { BulkResolveBar, FindingResolutionPanel, FindingStatusMenu } from '../components/findings'
+import { matchesStatusFilter, STATUS_FILTER_OPTIONS } from '../lib/findingStatus'
 
 const SEVERITY_ORDER: Record<Severity, number> = {
   critical: 0,
@@ -157,13 +159,7 @@ export default function Findings() {
   const filtered = useMemo(() => {
     let list = findings
     if (severityFilter) list = list.filter(f => f.severity === severityFilter)
-    if (statusFilter) {
-      const s = statusFilter.toLowerCase()
-      list = list.filter(f => {
-        if (s === 'dismissed') return f.dismissed
-        return f.status.toLowerCase() === s
-      })
-    }
+    if (statusFilter) list = list.filter(f => matchesStatusFilter(f, statusFilter))
     if (search) {
       const q = search.toLowerCase()
       list = list.filter(
@@ -323,10 +319,7 @@ export default function Findings() {
           onChange={e => setStatusFilter(e.target.value)}
           className="w-36"
         >
-          <option value="">All statuses</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="pending">Pending</option>
-          <option value="dismissed">Dismissed</option>
+          {STATUS_FILTER_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
 
         <div className="relative w-full md:w-64 md:ml-auto">
@@ -430,6 +423,7 @@ export default function Findings() {
                 >
                   Export selected
                 </button>
+                <BulkResolveBar ids={[...selectedIds]} onDone={() => setSelectedIds(new Set())} />
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set())}
@@ -502,7 +496,7 @@ export default function Findings() {
                         <TableCell className="max-w-[150px] truncate text-xs font-medium text-foreground">{f.vulnclass}</TableCell>
                         <TableCell className="max-w-md truncate text-xs text-muted-foreground">{f.summary}</TableCell>
                         <TableCell>
-                          <StatusText finding={f} />
+                          <FindingStatusMenu finding={f}><StatusText finding={f} /></FindingStatusMenu>
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">{f.id}</TableCell>
                       </TableRow>
@@ -703,6 +697,7 @@ function DetailPanel({
             </p>
           </div>
         ) : null}
+        <FindingResolutionPanel finding={detail} />
 
         {detail.merged_into > 0 && (
           <div>

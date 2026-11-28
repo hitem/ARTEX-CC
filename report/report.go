@@ -33,12 +33,15 @@ var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, ""
 
 func Markdown(in Input) string {
 	var b strings.Builder
+	var resolved []ReportFinding
+	in.Findings, resolved = splitResolved(in.Findings) // in.Findings is now the open findings
 	fmt.Fprintf(&b, "# Penetration Test Report — %s\n\n", nz(in.Title, "Unnamed task"))
 	fmt.Fprintf(&b, "- **Task goal**: %s\n", nz(in.Goal, "(unspecified)"))
 	fmt.Fprintf(&b, "- **Generated at**: %s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
 
 	fmt.Fprintf(&b, "## Summary\n\n")
 	fmt.Fprintf(&b, "- Confirmed findings: **%d**\n", len(in.Findings))
+	writeResolvedSummary(&b, in.Findings, resolved)
 	fmt.Fprintf(&b, "- Assets: ")
 	var types []string
 	for t := range in.AssetCounts {
@@ -104,6 +107,8 @@ func Markdown(in Input) string {
 			}
 		}
 	}
+
+	writeResolvedFindings(&b, resolved)
 
 	if c := in.Coverage; c != nil {
 		fmt.Fprintf(&b, "## Coverage gaps\n\n")

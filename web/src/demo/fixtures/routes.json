@@ -1959,6 +1959,61 @@
    }
   },
   {
+   "name": "resolve_finding",
+   "description": "Close a real finding: status remediated (fixed, and a retest verified the fix) or accepted_risk (the owner accepts the risk). Resolved findings are not false positives: they stay in exports and appear in generate_report under Resolved findings. Use dismiss_finding for false positives instead. Reopen with reopen_finding if a retest shows the issue is back.",
+   "read_only": false,
+   "category": "findings",
+   "schema": {
+    "properties": {
+     "finding_id": {
+      "description": "the finding to resolve",
+      "type": "integer"
+     },
+     "note": {
+      "description": "how the fix was verified (remediated) or who accepted the risk and why (accepted_risk)",
+      "type": "string"
+     },
+     "status": {
+      "description": "remediated or accepted_risk",
+      "enum": [
+       "remediated",
+       "accepted_risk"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "finding_id",
+     "status",
+     "note"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "name": "reopen_finding",
+   "description": "Reopen a remediated or accepted_risk finding, for example when a retest shows the issue is back. The finding returns to status confirmed, its resolved date is cleared and the note is appended to its resolution note.",
+   "read_only": false,
+   "category": "findings",
+   "schema": {
+    "properties": {
+     "finding_id": {
+      "description": "the finding to reopen",
+      "type": "integer"
+     },
+     "note": {
+      "description": "why the finding is reopened",
+      "type": "string"
+     }
+    },
+    "required": [
+     "finding_id",
+     "note"
+    ],
+    "type": "object"
+   }
+  },
+  {
    "name": "save_task_credential",
    "description": "Record (or update) a test account for this task's target. ALWAYS call this immediately after registering an account on the target, with the exact username and password you chose. Same (domain, username) is overwritten in place, not duplicated.\nReturns: {id, domain, username, source}.",
    "read_only": false,

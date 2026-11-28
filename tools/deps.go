@@ -250,6 +250,10 @@ type Finding struct {
 	Dismissed          bool   `json:"dismissed,omitempty"`
 	DismissReason      string `json:"dismiss_reason,omitempty"`
 	SupersededByReopen int64  `json:"superseded_by_reopen,omitempty"`
+
+	// Resolution (see finding_resolution_tools.go).
+	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
+	ResolutionNote string     `json:"resolution_note,omitempty"`
 }
 
 // MergedFinding is the result of merging multiple findings into one.
@@ -525,7 +529,9 @@ type ReportFinding struct {
 	Evidence  string `json:"evidence"`
 	Status    string `json:"status"`
 
-	SupersededByReopen int64 `json:"superseded_by_reopen,omitempty"`
+	SupersededByReopen int64      `json:"superseded_by_reopen,omitempty"`
+	ResolvedAt         *time.Time `json:"resolved_at,omitempty"`
+	ResolutionNote     string     `json:"resolution_note,omitempty"`
 }
 
 // TrafficBinding links a finding to a captured traffic exchange used as evidence.

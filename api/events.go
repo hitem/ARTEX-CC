@@ -40,6 +40,8 @@ var changeEvents = map[string]string{
 	"merge_findings":       eventFindingsChanged,
 	"dismiss_finding":      eventFindingsChanged,
 	"bind_finding_traffic": eventFindingsChanged,
+	"resolve_finding":      eventFindingsChanged,
+	"reopen_finding":       eventFindingsChanged,
 
 	"insert_assets": eventAssetAdded,
 

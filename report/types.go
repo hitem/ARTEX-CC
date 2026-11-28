@@ -12,6 +12,11 @@ type ReportFinding struct {
 	Evidence  string
 
 	SupersededByReopen int64
+	// Resolution (see resolved.go): a remediated or accepted_risk finding is
+	// listed under "Resolved findings" instead of the open findings.
+	Status         string
+	ResolvedAt     *time.Time
+	ResolutionNote string
 }
 
 // TargetChange is a change made to a target during the engagement and

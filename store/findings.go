@@ -121,7 +121,7 @@ func (s *Store) ListFindings(ctx context.Context, explorationID int64) ([]tools.
 	rows, err := s.QueryContext(ctx, `
 		SELECT f.id, f.node_id, f.vulnclass, f.severity, f.summary, COALESCE(f.status,''),
 		       f.merged_into, f.dismissed, f.dismiss_reason,
-		       COALESCE((n.payload->>'superseded_by_reopen')::bigint, 0)
+		       COALESCE((n.payload->>'superseded_by_reopen')::bigint, 0), f.resolved_at, f.resolution_note
 		FROM findings f
 		JOIN tasks t ON t.id = f.task_id
 		LEFT JOIN exploration_nodes n ON n.id = f.node_id
@@ -135,10 +135,12 @@ func (s *Store) ListFindings(ctx context.Context, explorationID int64) ([]tools.
 	for rows.Next() {
 		var f tools.Finding
 		var nodeID, mergedInto sql.NullInt64
+		var resolvedAt sql.NullTime
 		if err := rows.Scan(&f.ID, &nodeID, &f.VulnClass, &f.Severity, &f.Summary, &f.Status,
-			&mergedInto, &f.Dismissed, &f.DismissReason, &f.SupersededByReopen); err != nil {
+			&mergedInto, &f.Dismissed, &f.DismissReason, &f.SupersededByReopen, &resolvedAt, &f.ResolutionNote); err != nil {
 			return nil, err
 		}
+		f.ResolvedAt = nullTimePtr(resolvedAt)
 		if nodeID.Valid {
 			f.NodeID = nodeID.Int64
 		}
@@ -175,7 +177,7 @@ func (s *Store) SetFindingStatus(id int64, status string) error {
 func (s *Store) ListFindingsForReport(ctx context.Context, explorationID int64) ([]tools.ReportFinding, error) {
 	rows, err := s.QueryContext(ctx, `
 		SELECT f.id, f.vulnclass, COALESCE(f.name,''), f.severity, f.summary, COALESCE(f.evidence,''), COALESCE(f.status,''),
-		       COALESCE((n.payload->>'superseded_by_reopen')::bigint, 0)
+		       COALESCE((n.payload->>'superseded_by_reopen')::bigint, 0), f.resolved_at, f.resolution_note
 		FROM findings f
 		JOIN tasks t ON t.id = f.task_id
 		LEFT JOIN exploration_nodes n ON n.id = f.node_id
@@ -190,9 +192,12 @@ func (s *Store) ListFindingsForReport(ctx context.Context, explorationID int64) 
 	var out []tools.ReportFinding
 	for rows.Next() {
 		var f tools.ReportFinding
-		if err := rows.Scan(&f.ID, &f.VulnClass, &f.Name, &f.Severity, &f.Summary, &f.Evidence, &f.Status, &f.SupersededByReopen); err != nil {
+		var resolvedAt sql.NullTime
+		if err := rows.Scan(&f.ID, &f.VulnClass, &f.Name, &f.Severity, &f.Summary, &f.Evidence, &f.Status, &f.SupersededByReopen,
+			&resolvedAt, &f.ResolutionNote); err != nil {
 			return nil, err
 		}
+		f.ResolvedAt = nullTimePtr(resolvedAt)
 		out = append(out, f)
 	}
 	return out, rows.Err()
