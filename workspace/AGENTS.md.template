@@ -134,7 +134,11 @@ Never bypass the hook with `--no-verify`.
 
 When asked to test a new target (for example "pentest example.com"):
 
-1. Confirm authorization and scope with the user before any active testing.
+1. Confirm authorization and scope with the user before any active testing. Ask who the client
+   is: append the client's company name and any contact names (one escaped regex per line) to
+   `~/.config/artex-cc/leak-patterns` in WSL. Domains, IPs and scope are picked up by the leak
+   guard automatically; names that are not domains are not. Do the same whenever a new
+   person or company name turns up (in findings, evidence or documents).
 2. `list_engagements`; resume the target's engagement if it exists, otherwise `create_engagement` with a goal naming the target.
 3. `switch_engagement` to it, then `add_task_scope`, `set_goals` and `set_constraints` before running any tool.
 4. Record everything (assets, facts, findings, evidence, coverage) in that engagement.

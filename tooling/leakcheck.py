@@ -6,8 +6,10 @@ commit messages and author/committer emails, for:
   - private keys, WireGuard-style keys, bearer tokens, password assignments
   - home and drive paths (/home/<user>, /mnt/<drive>, C:\\...), VPN exit hostnames
   - public IPv4 addresses (private, loopback and documentation ranges are fine)
-  - your own names: every artex engagement target (goals and scope, read live from the
-    local artex database), your workspace folder names, $USER, hostname, a
+  - your own names: every artex engagement target (goals, descriptions and scope, read live
+    from the local artex database; cached in ~/.config/artex-cc/targets.cache for pushes while
+    artex is stopped, and without either the push is blocked), your workspace folder names,
+    $USER, the Windows user name, hostname, a
     non-noreply git email, and every regex in the local pattern file
 
 The local pattern file and the workspace location live OUTSIDE the repo, in
@@ -21,6 +23,7 @@ import getpass, ipaddress, os, re, socket, subprocess, sys
 
 CFG_DIR = os.path.expanduser("~/.config/artex-cc")
 PATTERN_FILE = os.path.join(CFG_DIR, "leak-patterns")
+TARGET_CACHE = os.path.join(CFG_DIR, "targets.cache")
 CONFIG_FILE = os.path.join(CFG_DIR, "config")
 SKIP_DIRS = {"tooling", "backups", "web", "node_modules", "lists", "raw", "evidence", "scripts", "artex"}
 GENERIC_NAMES = {"root", "user", "admin", "probe", "test", "ubuntu", "docker", "localhost", "space"}
@@ -60,22 +63,51 @@ PLACEHOLDER_DOMAINS = {"example.com", "example.org", "example.net", "example.tes
 def artex_targets():
     """Domains and hosts of every artex engagement (goals and scope), read live from the local
     artex database, so new engagements are covered without maintaining a list."""
-    sql = "select goal from tasks; select value from task_scope;"
+    sql = "select goal from tasks; select description from tasks; select value from task_scope;"
     cmd = ["docker", "exec", os.environ.get("ARTEX_PG_CONTAINER", "artex-cc-postgres-1"), "sh", "-c",
            f'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "{sql}"']
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=True).stdout
     except (OSError, subprocess.SubprocessError):
-        print("leakcheck: [!] could not read engagements from artex (is it running?); "
-              "only folder names and leak-patterns are checked", file=sys.stderr)
-        return set()
+        return cached_targets()
     found = set()
     for m in re.finditer(r"(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", out):
         parts = m.group(0).lower().split(".")
         found.add(".".join(parts[-2:]))          # registrable part: covers every subdomain
     for m in re.finditer(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?:/\d+)?", out):
         found.add(m.group(0).split("/")[0])      # IP scope entries
-    return {d for d in found if d not in PLACEHOLDER_DOMAINS}
+    found = {d for d in found if d not in PLACEHOLDER_DOMAINS}
+    try:  # remember them for pushes while artex is stopped (outside the repo, owner-only)
+        os.makedirs(CFG_DIR, exist_ok=True)
+        fd = os.open(TARGET_CACHE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as c:
+            c.write("".join(d + "\n" for d in sorted(found | set(cached_targets(quiet=True) or ()))))
+    except OSError:
+        pass
+    return found
+
+
+def cached_targets(quiet=False):
+    """Targets remembered from the last time artex was reachable. None when there is no cache:
+    the caller then blocks the push (fail closed) unless LEAKCHECK_OFFLINE=1."""
+    if not os.path.isfile(TARGET_CACHE):
+        return None
+    if not quiet:
+        print("leakcheck: [!] artex not reachable; using the cached engagement targets", file=sys.stderr)
+    return {l.strip() for l in open(TARGET_CACHE, encoding="utf-8") if l.strip()}
+
+
+def windows_user():
+    """The Windows account name under WSL (it shows up in C:\\Users\\<name> paths)."""
+    if not os.path.isdir("/mnt/c"):
+        return ""
+    try:
+        out = subprocess.run(["cmd.exe", "/c", "echo %USERNAME%"], capture_output=True, text=True,
+                             timeout=10, cwd="/mnt/c").stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    name = out.strip()
+    return "" if "%" in name else name
 
 
 def personal_patterns():
@@ -90,8 +122,15 @@ def personal_patterns():
         for d in os.listdir(ws):
             if os.path.isdir(os.path.join(ws, d)) and not d.startswith(".") and d.lower() not in SKIP_DIRS and len(d) >= 4:
                 pats.append(("workspace target folder", re.escape(d)))
-    pats += [("artex engagement target", re.escape(d)) for d in artex_targets()]
-    for name in {getpass.getuser(), socket.gethostname().split(".")[0]}:
+    targets = artex_targets()
+    if targets is None:
+        if os.environ.get("LEAKCHECK_OFFLINE") != "1":
+            sys.exit("leakcheck: artex is not reachable and there is no cached target list, so"
+                     " engagement targets cannot be checked. Start artex (docker compose up -d) and"
+                     " push again, or set LEAKCHECK_OFFLINE=1 for this push if you are sure.")
+        targets = set()
+    pats += [("artex engagement target", re.escape(d)) for d in targets]
+    for name in {getpass.getuser(), socket.gethostname().split(".")[0], windows_user()}:
         if name and name.lower() not in GENERIC_NAMES and len(name) >= 4:
             pats.append(("local user/host name", r"\b" + re.escape(name) + r"\b"))
     email = git("config", "user.email").strip()
