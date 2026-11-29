@@ -97,13 +97,22 @@ git -C "$REPO" remote get-url upstream >/dev/null 2>&1 \
   || { git -C "$REPO" remote add upstream https://github.com/SREsAreHumanToo/ARTEX-CC.git; echo "    remote  upstream added"; }
 git -C "$REPO" fetch -q upstream 2>/dev/null || echo "    [!] could not fetch upstream (offline?)"
 
+# Web dashboard login: while no password is set, web-info prints a "First login" link
+# with the one-time setup token filled in. Open it in the browser and choose a password.
+echo "[*] web dashboard"
+if INFO=$(docker exec artex-cc-artex-1 artex-cc web-info --data /app/data 2>/dev/null); then
+  echo "$INFO"
+  if grep -q "First login:" <<<"$INFO"; then
+    echo "    Open the 'First login' link above in your browser and choose a password."
+  fi
+else
+  echo "    [!] artex is not running yet. After 'docker compose up -d', show the first login link with:"
+  echo "        docker exec artex-cc-artex-1 artex-cc web-info --data /app/data"
+fi
+
 cat <<EOF
 
 [+] done. Open this folder in Claude Code or Codex:  $WS_SHOW
     The agent reads CLAUDE.md / AGENTS.md there, checks the setup, and asks you about
     anything it needs (VPN or proxy exits, names to keep out of git).
-
-    First web login (if not done yet): open http://localhost:9400, paste the setup token
-    and choose a password. Show the token:
-      docker exec artex-cc-artex-1 artex-cc web-info --data /app/data
 EOF

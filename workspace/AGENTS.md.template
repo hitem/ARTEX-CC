@@ -36,9 +36,9 @@ topic at a time, and record the answers in `LOCAL-NOTES.md` (never in the clone 
    published (clients, their domains, the user's name, company) and append them, one escaped
    regex per line. Workspace folder names (targets) are already covered.
 5. **Web dashboard password set?** `docker exec artex-cc-artex-1 artex-cc web-info --data /app/data`.
-   If it shows a `Setup token`, no password has been chosen yet: tell the user to open
-   `http://localhost:9400`, paste that token (show it to them; it is one-time and only valid until
-   a password is set) and choose a password. Run `web-info` again: it should say
+   If it shows a `Setup token`, no password has been chosen yet: give the user the
+   `First login` link from that output (it opens the password page with the one-time token
+   filled in; or open `http://localhost:9400` and paste the token) and ask them to choose a password. Run `web-info` again: it should say
    `Log in: with the password chosen at first login`. Never ask for or store the password.
    Forgotten password: `docker exec artex-cc-artex-1 rm /app/data/auth.json`, restart the
    container (ask first; it ends every web session) and use the new setup token.
