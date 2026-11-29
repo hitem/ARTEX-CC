@@ -50,11 +50,12 @@ bash install-workspace.sh      # asks for the folder; a Windows path like <drive
 
 - In the workspace: `CLAUDE.md` and `AGENTS.md` (agent rules with a first-run checklist) and
   two small host helpers in `tooling/`. Existing files are never overwritten.
-- In `~/.config/artex-cc/`: where the clone and workspace are, and `leak-patterns`, your list
-  of names that must never be pushed. This list lives outside the repo and is never pushed.
+- In `~/.config/artex-cc/`: where the clone and workspace are, and `leak-patterns`, an optional
+  list of extra names that must never be pushed (your name, company). This list lives outside the repo and is never pushed.
 - In the clone: a git **pre-push hook** (`tooling/leakcheck.py`). It blocks a push that adds
-  keys, tokens, home or drive paths, VPN hostnames, public IP addresses, your workspace folder
-  names (targets) or anything in `leak-patterns`. Check by hand with `python3 tooling/leakcheck.py`.
+  keys, tokens, home or drive paths, VPN hostnames, public IP addresses, the targets of every
+  artex engagement (read live from your artex database, so new engagements are covered
+  automatically), your workspace folder names, or anything in `leak-patterns`. Check by hand with `python3 tooling/leakcheck.py`.
 
 ## Updating
 

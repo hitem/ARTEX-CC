@@ -6,7 +6,8 @@ commit messages and author/committer emails, for:
   - private keys, WireGuard-style keys, bearer tokens, password assignments
   - home and drive paths (/home/<user>, /mnt/<drive>, C:\\...), VPN exit hostnames
   - public IPv4 addresses (private, loopback and documentation ranges are fine)
-  - your own names: target names from your workspace folders, $USER, hostname, a
+  - your own names: every artex engagement target (goals and scope, read live from the
+    local artex database), your workspace folder names, $USER, hostname, a
     non-noreply git email, and every regex in the local pattern file
 
 The local pattern file and the workspace location live OUTSIDE the repo, in
@@ -53,6 +54,30 @@ def read_config():
     return cfg
 
 
+PLACEHOLDER_DOMAINS = {"example.com", "example.org", "example.net", "example.test", "localhost"}
+
+
+def artex_targets():
+    """Domains and hosts of every artex engagement (goals and scope), read live from the local
+    artex database, so new engagements are covered without maintaining a list."""
+    sql = "select goal from tasks; select value from task_scope;"
+    cmd = ["docker", "exec", os.environ.get("ARTEX_PG_CONTAINER", "artex-cc-postgres-1"), "sh", "-c",
+           f'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "{sql}"']
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        print("leakcheck: [!] could not read engagements from artex (is it running?); "
+              "only folder names and leak-patterns are checked", file=sys.stderr)
+        return set()
+    found = set()
+    for m in re.finditer(r"(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", out):
+        parts = m.group(0).lower().split(".")
+        found.add(".".join(parts[-2:]))          # registrable part: covers every subdomain
+    for m in re.finditer(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?:/\d+)?", out):
+        found.add(m.group(0).split("/")[0])      # IP scope entries
+    return {d for d in found if d not in PLACEHOLDER_DOMAINS}
+
+
 def personal_patterns():
     pats = []
     if os.path.isfile(PATTERN_FILE):
@@ -65,6 +90,7 @@ def personal_patterns():
         for d in os.listdir(ws):
             if os.path.isdir(os.path.join(ws, d)) and not d.startswith(".") and d.lower() not in SKIP_DIRS and len(d) >= 4:
                 pats.append(("workspace target folder", re.escape(d)))
+    pats += [("artex engagement target", re.escape(d)) for d in artex_targets()]
     for name in {getpass.getuser(), socket.gethostname().split(".")[0]}:
         if name and name.lower() not in GENERIC_NAMES and len(name) >= 4:
             pats.append(("local user/host name", r"\b" + re.escape(name) + r"\b"))

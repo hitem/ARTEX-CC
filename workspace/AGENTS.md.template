@@ -32,9 +32,10 @@ topic at a time, and record the answers in `LOCAL-NOTES.md` (never in the clone 
    the persistent volume, so it survives rebuilds. Then run `egress pick` and show the result.
    Never echo keys or passwords back in chat.
 4. **Leak guard?** `wsl.exe -- bash -c "cat ~/.config/artex-cc/leak-patterns"` must exist
-   (created by `install-workspace.sh`). Ask once whether there are names that must never be
-   published (clients, their domains, the user's name, company) and append them, one escaped
-   regex per line. Workspace folder names (targets) are already covered.
+   (created by `install-workspace.sh`). Engagement targets are covered automatically (the guard reads
+   them from artex). Ask once whether other names must never be published (the user's name,
+   company, client names that are not engagement targets) and append them, one escaped regex
+   per line.
 
 ## Never publish personal data
 
