@@ -23,10 +23,11 @@ Run them with `docker exec artex-cc-artex-1 <command>` (Windows Git Bash: prefix
 
 | Script | Where it runs | Purpose |
 |---|---|---|
-| `update_artex.sh` | WSL, in the clone | Put this fork's fixes on top of upstream's latest commits, test, back up the database, rebuild. `PUSH=1`, `NO_BUILD=1`, `FORCE=1` |
+| `update_artex.sh` | WSL, in the clone | Put this fork's fixes on top of upstream's latest commits, check migration numbers, test, back up the database, fix renumbered migration records, rebuild. `PUSH=1`, `NO_BUILD=1`, `FORCE=1` |
 | `leakcheck.py [<range>]` | WSL, in the clone | Pre-push guard (installed by `install-workspace.sh`): blocks keys, paths, VPN hostnames, public IPs, every artex engagement target (read live from the database) and your own names in commits on top of upstream |
 | `artex_call.py <task\|-> <tool> '<json>'` | host (copied to the workspace) | Call any artex MCP tool from a shell. Reads the URL and bearer from `~/.claude.json` |
 | `artex_upload_evidence.py <task> <finding> <file> [kind]` | host (copied to the workspace) | Upload a local file as evidence on a finding |
+| `artex_snapshot.py <task> <outdir>` | host (copied to the workspace) | Export an engagement for a report folder: JSON, CSV and the artex markdown report |
 
 ## Target-facing traffic
 

@@ -34,6 +34,20 @@ if ! git rebase upstream/main; then
 fi
 git log --oneline upstream/main.."$BRANCH"
 
+# Database migrations are numbered (store/migrations/NNNN_name.sql) and artex refuses to start
+# on a clash. When upstream adds a number this fork also uses, the fork's file must move up.
+echo "[*] checking migration numbers"
+M=store/migrations
+dups=$(ls "$M" | sed -nE 's/^([0-9]{4})_.*\.sql$/\1/p' | sort | uniq -d)
+if [ -n "$dups" ]; then
+  echo "[!] upstream and this fork both use migration number(s): $dups"
+  for d in $dups; do ls "$M" | grep "^${d}_" | sed 's/^/      /'; done
+  last=$(ls "$M" | sed -nE 's/^([0-9]{4})_.*/\1/p' | sort | tail -1)
+  echo "    Move this fork's file to the next free number ($(printf '%04d' $((10#$last + 1)))) with git mv,"
+  echo "    commit, and rerun. Fork migrations must stay idempotent (IF NOT EXISTS). Ask Claude if unsure."
+  exit 1
+fi
+
 echo "[*] Go tests"
 go test ./...
 
@@ -54,6 +68,26 @@ if [ "${NO_BUILD:-0}" != "1" ]; then
   echo "[*] backing up the database to $F"
   docker exec artex-cc-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$F"
   [ -s "$F" ] || { echo "[!] backup is empty, not rebuilding"; exit 1; }
+
+  # A fork migration renumbered after a clash is still recorded under its old number in the
+  # database, and artex would refuse to start. Forget that record so artex applies upstream's
+  # migration and reapplies the fork's (idempotent) one under its new number.
+  echo "[*] checking the database's migration records against the code"
+  psqlc() { docker exec artex-cc-postgres-1 sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -Atc \"$1\""; }
+  while IFS='|' read -r v name; do
+    [ -n "$v" ] || continue
+    file=$(ls "$M" | grep "^$(printf '%04d' "$v")_" || true)
+    { [ -z "$file" ] || [ "$file" = "$name" ]; } && continue
+    moved=$(ls "$M" | grep -xE "[0-9]{4}_${name#*_}" || true)       # same name, other number
+    if [ -n "$moved" ]; then
+      echo "    $name was renumbered to $moved (upstream now uses $file); fixing the record"
+      psqlc "DELETE FROM schema_migrations WHERE version = $v AND name = '$name'" >/dev/null
+    else
+      echo "[!] the database has migration $v = $name, but the code has $file and no renumbered copy."
+      echo "    Not rebuilding. Backup: $F. Ask Claude to look at it."; exit 1
+    fi
+  done < <(psqlc "SELECT version, name FROM schema_migrations ORDER BY version")
+
   echo "[*] rebuilding and recreating the artex container"
   docker compose build artex
   docker compose up -d artex

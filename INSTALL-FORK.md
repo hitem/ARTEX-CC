@@ -49,7 +49,7 @@ bash install-workspace.sh      # asks for the folder; a Windows path like <drive
 ## What `install-workspace.sh` sets up
 
 - In the workspace: `CLAUDE.md` and `AGENTS.md` (agent rules with a first-run checklist) and
-  two small host helpers in `tooling/`. Existing files are never overwritten.
+  three small host helpers in `tooling/`. Existing files are never overwritten.
 - In `~/.config/artex-cc/`: where the clone and workspace are, and `leak-patterns`, an optional
   list of extra names that must never be pushed (your name, company). This list lives outside the repo and is never pushed.
 - In the clone: a git **pre-push hook** (`tooling/leakcheck.py`). It blocks a push that adds
@@ -65,7 +65,9 @@ cd ~/docker/ARTEX-CC && bash tooling/update_artex.sh     # PUSH=1 to also push t
 
 This fetches upstream's new commits, puts this fork's fixes back on top of them, runs the Go and UI tests,
 backs up the database to `~/artex-backups/`, and rebuilds. If the rebase stops on a conflict,
-ask your agent to resolve it.
+ask your agent to resolve it. If upstream starts using a database migration number this fork
+also uses, the script stops and says which file to renumber; after that it fixes the database
+record by itself, right after the backup.
 
 ## Kept on your machine only
 
