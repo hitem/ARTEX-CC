@@ -1,0 +1,55 @@
+# Example egress exits for tooling/egress.sh: one gluetun VPN container per exit, each
+# publishing an HTTP proxy on the Docker host. Mullvad WireGuard shown; gluetun supports
+# many providers (https://github.com/qdm12/gluetun-wiki).
+#
+#   cp .env.example .env     # fill in your WireGuard key/address (never commit .env)
+#   docker compose up -d
+#   then set EGRESS_EXITS in tooling/egress.local to match the ports below.
+#
+# Ports bind to 127.0.0.1 so the proxies are not open to your LAN. Docker Desktop still
+# reaches them from containers as host.docker.internal:<port>. On Linux without Docker
+# Desktop, put artex and these containers on a shared network instead and use the
+# container names as EGRESS_HOST. Set EGRESS_PROXY_USER/PASSWORD to require credentials.
+x-gluetun: &gluetun
+  image: qmcgaw/gluetun:v3
+  restart: unless-stopped
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun]
+  networks: [egress]
+
+x-env: &env
+  VPN_SERVICE_PROVIDER: mullvad
+  VPN_TYPE: wireguard
+  WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY:?set in .env}
+  WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES:?set in .env}
+  HTTPPROXY: "on"
+  HTTPPROXY_LOG: "off"
+  HTTPPROXY_STEALTH: "on"          # do not add Via / X-Forwarded-For headers
+  HTTPPROXY_USER: ${EGRESS_PROXY_USER:-}
+  HTTPPROXY_PASSWORD: ${EGRESS_PROXY_PASSWORD:-}
+  TZ: UTC
+
+services:
+  egress-se:
+    <<: *gluetun
+    container_name: egress-se
+    ports: ["127.0.0.1:8201:8888/tcp"]
+    environment: { <<: *env, SERVER_CITIES: "Malmo" }
+  egress-uk:
+    <<: *gluetun
+    container_name: egress-uk
+    ports: ["127.0.0.1:8202:8888/tcp"]
+    environment: { <<: *env, SERVER_CITIES: "London" }
+  egress-us:
+    <<: *gluetun
+    container_name: egress-us
+    ports: ["127.0.0.1:8203:8888/tcp"]
+    environment: { <<: *env, SERVER_CITIES: "New York NY" }
+  egress-de:
+    <<: *gluetun
+    container_name: egress-de
+    ports: ["127.0.0.1:8204:8888/tcp"]
+    environment: { <<: *env, SERVER_CITIES: "Frankfurt" }
+
+networks:
+  egress:

@@ -1,0 +1,4 @@
+# Local, machine-specific files: never commit
+egress.local
+egress/.env
+TOOLING.md
