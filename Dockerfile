@@ -36,11 +36,14 @@ RUN apk add --no-cache ca-certificates nodejs npm bash iproute2 \
     && npm cache clean --force
 # --------------------------------------------------------- pentest tools ---
 # nmap, ldapsearch, smbclient, rpcclient, curl, wget, john, netcat, socat,
-# ssh, dig, impacket, bloodhound-python, evil-winrm, nuclei, ffuf.
+# ssh, dig, impacket, bloodhound-python, evil-winrm, nuclei, ffuf,
+# subfinder (passive subdomain enumeration), dnsx (bulk DNS resolution).
 # Set --build-arg PENTEST_TOOLS=0 to skip this layer.
 ARG PENTEST_TOOLS=1
-ARG NUCLEI_VERSION=3.3.7
+ARG NUCLEI_VERSION=3.11.1
 ARG FFUF_VERSION=2.1.0
+ARG SUBFINDER_VERSION=2.17.0
+ARG DNSX_VERSION=1.3.1
 RUN set -eux; \
     if [ "${PENTEST_TOOLS}" != "1" ]; then exit 0; fi; \
     apk add --no-cache --virtual .pentest-build-deps \
@@ -78,6 +81,14 @@ RUN set -eux; \
        | tar -xzf - -C /usr/local/bin ffuf \
     && chmod +x /usr/local/bin/ffuf \
     && setcap cap_net_raw+eip /usr/bin/nmap \
+    && wget -qO /tmp/subfinder.zip \
+         "https://github.com/projectdiscovery/subfinder/releases/download/v${SUBFINDER_VERSION}/subfinder_${SUBFINDER_VERSION}_linux_${DLARCH}.zip" \
+    && unzip -oq /tmp/subfinder.zip subfinder -d /usr/local/bin \
+    && chmod +x /usr/local/bin/subfinder \
+    && wget -qO /tmp/dnsx.zip \
+         "https://github.com/projectdiscovery/dnsx/releases/download/v${DNSX_VERSION}/dnsx_${DNSX_VERSION}_linux_${DLARCH}.zip" \
+    && unzip -oq /tmp/dnsx.zip dnsx -d /usr/local/bin \
+    && chmod +x /usr/local/bin/dnsx \
     && apk del .pentest-build-deps \
     && rm -rf /root/.cache /root/.cargo /tmp/*
 
