@@ -10,6 +10,8 @@ Arguments: key=value pairs (no quoting of braces needed; values that are valid J
 numbers, true/false or [..] lists, are passed as JSON), or one JSON object, or @file.json, or
 "-" to read JSON from stdin. Shells that mangle '{}' (PowerShell) are fine with key=value.
 A task_id other than "-" first switches the server's active MCP engagement to it.
+The MCP session is kept in tooling/.artex-session and reused, so an intent claimed with
+start_intent can be renewed, completed or released by later runs (claims belong to the session).
 Finds the artex MCP URL and token by itself (any agent): ARTEX_MCP_TOKEN / ARTEX_MCP_URL,
 the clone's .env, or Claude Code's ~/.claude.json. Nothing secret is stored here.
 """
@@ -150,9 +152,40 @@ def call(name, arguments):
     return text
 
 
-rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                   "clientInfo": {"name": "cli", "version": "1"}})
-rpc("notifications/initialized", notify=True)
+# artex ties intent claims to the MCP session. Each run of this script is a new process, so
+# keep one session per workspace (ARTEX_SESSION_FILE overrides the path) and reuse it; otherwise
+# the next run cannot renew, complete or release the intent the previous run started. After an
+# artex restart the old session is gone (404): start a new one.
+SESSION_FILE = os.environ.get("ARTEX_SESSION_FILE") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), ".artex-session")
+
+
+def new_session():
+    state["session"] = None
+    rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "cli", "version": "1"}})
+    rpc("notifications/initialized", notify=True)
+    try:
+        with open(SESSION_FILE, "w", encoding="utf-8") as f:
+            f.write((state["session"] or "") + "\n")
+    except OSError:
+        pass
+
+
+try:
+    with open(SESSION_FILE, encoding="utf-8") as f:
+        state["session"] = f.read().strip() or None
+except OSError:
+    pass
+if state["session"]:
+    try:
+        rpc("ping", {})
+    except urllib.error.HTTPError as e:
+        if e.code not in (400, 404):
+            raise
+        new_session()
+else:
+    new_session()
 if tool in ("tools", "help"):
     tools = rpc("tools/list", {}).get("tools", [])
     want = sys.argv[3] if tool == "help" and len(sys.argv) > 3 else None

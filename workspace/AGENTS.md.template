@@ -183,6 +183,10 @@ When asked to test a new target (for example "pentest example.com"):
 2. `list_engagements`; resume the target's engagement if it exists, otherwise `create_engagement` with a goal naming the target.
 3. `switch_engagement` to it, then `add_task_scope`, `set_goals` and `set_constraints` before running any tool.
 4. Record everything (assets, facts, findings, evidence, coverage) in that engagement.
+   A fact is an observation; every weakness that goes in the report must also be a finding
+   (`report_finding`, with severity, `asset_ids` and evidence) at the time you confirm it, not
+   afterwards. `report_finding` does not need an intent; pass `intent_id` when you work one.
+   Before writing `REPORT.md`, check that `list_findings` contains every issue in it.
 5. Mirror results to `<target-name>/<YYYY-MM-DD>/` in the workspace (`REPORT.md`, `raw/`, `evidence/`, `lists/`, `scripts/`, `artex/` snapshot via `python -I tooling/artex_snapshot.py <task_id> <target-name>/<YYYY-MM-DD>/artex`) plus `<target-name>/README.md` indexing runs. Never overwrite an earlier run's folder.
 6. Retests go in the same engagement; close fixed findings with `resolve_finding` (`remediated`, note = how it was verified) and add a retest section to the report.
 
@@ -211,6 +215,18 @@ ARTEX has one active MCP engagement for all clients; do not run two agents on di
 - Always run nuclei with `-no-mhe`, without `-silent`, with `-stats -si 30` to a stderr file. Check `nuclei_progress <file>` and `grep Skipped` early; many errors at a low percentage means a block or DNS failure, so stop and fix.
 - For app platforms (cloud app services, static sites) prefer a focused run (`-as` plus `-tags exposure,misconfig,config,ssl,takeover,token,auth,panel,tech`) over all ~11k templates. Zero matches with a flat, growing error count means hosts were skipped: stop and fix (DNS, block) before trusting the result.
 - Exclude `dos,fuzz,intrusive,bruteforce`. No credential guessing unless explicitly authorized.
+- Copy this nuclei command (v3 flags; `-exclude`, `-json` and `-o` to a missing folder fail). Create the
+  folder first, run it in the background and watch with `nuclei_progress "$D"/nuclei.err`:
+  ```sh
+  D=/tmp/<target>/<YYYY-MM-DD>/nuclei; mkdir -p "$D"; eval "$(egress env)"
+  nohup nuclei -l "$D"/targets.txt -as -tags exposure,misconfig,config,ssl,takeover,token,auth,panel,tech \
+    -etags dos,fuzz,intrusive,bruteforce -rl 5 -c 5 -no-mhe -stats -si 30 -jsonl -o "$D"/nuclei.jsonl \
+    2>"$D"/nuclei.err >/dev/null &
+  ```
+  Raise `-rl`/`-c` only per the rates above. `/tmp` in the container is lost on restart: copy results to
+  the workspace run folder (`raw/`) when done.
+- Evidence goes into ARTEX with `save_evidence` (or `tooling/artex_upload_evidence.py` for a finding),
+  never by copying files into `/app/data/evidence/`: a copied file is not linked to the engagement.
 - Do not port-scan shared provider infrastructure (CDNs, app platforms, shared hosting, SaaS mail); test those by hostname over HTTP only.
 
 ## Startup validation
