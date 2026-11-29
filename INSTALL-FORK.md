@@ -1,6 +1,6 @@
 # Installing this fork
 
-This fork (`feat/engagement-scoped-ui`) adds the engagement picker, finding resolution
+This fork adds the engagement picker, finding resolution
 (remediated / accepted risk), a browser User-Agent for target traffic, subfinder/dnsx and a
 set of helpers built into the image, automatic tool data setup on every start, and a leak guard
 for your own pushes. Claude Code or Codex runs on Windows; artex runs in Docker (Docker Desktop
@@ -14,7 +14,7 @@ Docker volumes, your workspace folder and `~/.config/artex-cc/`.
 ```sh
 # 1. Get the code
 mkdir -p ~/docker && cd ~/docker
-git clone -b feat/engagement-scoped-ui https://github.com/hitem/ARTEX-CC.git
+git clone https://github.com/hitem/ARTEX-CC.git
 cd ARTEX-CC
 
 # 2. Pin the MCP token, so restarts and rebuilds never break the agent's connection
@@ -60,10 +60,10 @@ bash install-workspace.sh      # asks for the folder; a Windows path like <drive
 ## Updating
 
 ```sh
-cd ~/docker/ARTEX-CC && bash tooling/update_artex.sh     # PUSH=1 to also push the rebased branch
+cd ~/docker/ARTEX-CC && bash tooling/update_artex.sh     # PUSH=1 to also push to your fork
 ```
 
-This fast-forwards `main` from upstream, rebases this branch onto it, runs the Go and UI tests,
+This fetches upstream's new commits, puts this fork's fixes back on top of them, runs the Go and UI tests,
 backs up the database to `~/artex-backups/`, and rebuilds. If the rebase stops on a conflict,
 ask your agent to resolve it.
 

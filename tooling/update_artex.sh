@@ -1,9 +1,10 @@
 #!/bin/bash
 # Update this fork from upstream, test, back up the database, rebuild.
+# Your fixes live on main; upstream's new commits are placed underneath them (rebase).
 #
 # Run in the clone (Linux/WSL, where docker compose runs):
 #   bash tooling/update_artex.sh
-# Options:      PUSH=1     also push the rebased branch to your fork (force-with-lease;
+# Options:      PUSH=1     also push main to your fork (force-with-lease;
 #                          the pre-push leak guard still runs)
 #               NO_BUILD=1 rebase + test only, no backup or rebuild
 #               FORCE=1    rebuild even if scans are running in the container
@@ -16,7 +17,6 @@ set -euo pipefail
 REPO="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cd "$REPO"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-[ "$BRANCH" != main ] || { echo "[!] run this on your feature branch, not main"; exit 1; }
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "[!] uncommitted changes in $REPO, commit or stash them first"; exit 1
@@ -24,18 +24,15 @@ fi
 
 echo "[*] fetching upstream"
 git fetch upstream
-git checkout -q main
-git merge --ff-only upstream/main
-echo "    main is now $(git rev-parse --short HEAD)"
+echo "    upstream/main is $(git rev-parse --short upstream/main)"
 
-echo "[*] rebasing $BRANCH onto main"
-git checkout -q "$BRANCH"
-if ! git rebase main; then
+echo "[*] putting your fixes on top of upstream (rebase $BRANCH onto upstream/main)"
+if ! git rebase upstream/main; then
   echo "[!] rebase stopped on a conflict. Resolve it (or ask Claude), then:"
   echo "      git rebase --continue   (or git rebase --abort to undo)"
   exit 1
 fi
-git log --oneline main.."$BRANCH"
+git log --oneline upstream/main.."$BRANCH"
 
 echo "[*] Go tests"
 go test ./...
