@@ -102,4 +102,8 @@ cat <<EOF
 [+] done. Open this folder in Claude Code or Codex:  $WS_SHOW
     The agent reads CLAUDE.md / AGENTS.md there, checks the setup, and asks you about
     anything it needs (VPN or proxy exits, names to keep out of git).
+
+    First web login (if not done yet): open http://localhost:9400, paste the setup token
+    and choose a password. Show the token:
+      docker exec artex-cc-artex-1 artex-cc web-info --data /app/data
 EOF
