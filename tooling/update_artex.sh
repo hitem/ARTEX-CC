@@ -2,9 +2,21 @@
 # Update this fork from upstream, test, back up the database, rebuild.
 # Your fixes live on main; upstream's new commits are placed underneath them (rebase).
 #
+# Review gate: new upstream code is never built, tested or run before it is approved. With new
+# upstream commits the first run only writes a review report and the full diff to
+# ~/artex-reviews/ and stops. Ask the agent to review them ("review the upstream update"), then
+# approve exactly that commit:
+#   REVIEWED=<commit> bash tooling/update_artex.sh
+# Hard alarms in the report (Docker privileges, mounts, ports, download-into-shell, changes to
+# this fork's guard scripts) also need ACCEPT_ALARMS=1. Tests run in throwaway containers that
+# get only a copy of the tracked code: no .env, no home folder, no Docker access.
+#
 # Run in the clone (Linux/WSL, where docker compose runs):
 #   bash tooling/update_artex.sh
-# Options:      PUSH=1     also push main to your fork (force-with-lease;
+# Options:      REVIEWED=<commit>  the upstream commit you approved after the review
+#               ACCEPT_ALARMS=1    also accept the hard alarms that the review explained
+#               UPSTREAM_REF=<ref> compare against another ref (default upstream/main; testing)
+#               PUSH=1     also push main to your fork (force-with-lease;
 #                          the pre-push leak guard still runs)
 #               NO_BUILD=1 rebase + test only, no backup or rebuild
 #               FORCE=1    rebuild even if scans are running in the container
@@ -24,15 +36,48 @@ fi
 
 echo "[*] fetching upstream"
 git fetch upstream
-echo "    upstream/main is $(git rev-parse --short upstream/main)"
+UP="${UPSTREAM_REF:-upstream/main}"
+TARGET="$(git rev-parse --verify "$UP^{commit}")"
+echo "    $UP is $(git rev-parse --short "$TARGET")"
 
-echo "[*] putting your fixes on top of upstream (rebase $BRANCH onto upstream/main)"
-if ! git rebase upstream/main; then
+NEW=$(git rev-list --count "HEAD..$TARGET")
+if [ "$NEW" -gt 0 ]; then
+  RDIR="$HOME/artex-reviews"; mkdir -p "$RDIR"
+  if [ -z "${REVIEWED:-}" ]; then
+    S=$(git rev-parse --short=12 "$TARGET")
+    set +e; bash tooling/upstream_review.sh "$TARGET" > "$RDIR/upstream-$S.md"; rc=$?; set -e
+    git diff "$(git merge-base HEAD "$TARGET")" "$TARGET" > "$RDIR/upstream-$S.diff"
+    echo
+    echo "[!] $NEW new upstream commit(s). Nothing was built or run. Review first:"
+    echo "      report: $RDIR/upstream-$S.md"
+    echo "      diff:   $RDIR/upstream-$S.diff"
+    grep -E '^## |\*\*ALARM\*\*|\*\*check\*\*' "$RDIR/upstream-$S.md" | sed 's/^/      /'
+    [ "$rc" = 2 ] && echo "    HARD ALARMS found (see the report)."
+    echo
+    echo "    Ask Claude: \"review the upstream update\". After its verdict, approve with:"
+    echo "      REVIEWED=$S bash tooling/update_artex.sh"
+    exit 0
+  fi
+  TARGET="$(git rev-parse --verify "$REVIEWED^{commit}")" \
+    || { echo "[!] REVIEWED=$REVIEWED is not a known commit"; exit 1; }
+  git merge-base --is-ancestor "$TARGET" "$UP" \
+    || { echo "[!] $REVIEWED is not a commit of $UP"; exit 1; }
+  set +e; bash tooling/upstream_review.sh "$TARGET" > "$RDIR/upstream-$(git rev-parse --short=12 "$TARGET").md"; rc=$?; set -e
+  if [ "$rc" = 2 ] && [ "${ACCEPT_ALARMS:-0}" != "1" ]; then
+    echo "[!] the reviewed commit has hard alarms. Only if the review explained them and you accept"
+    echo "    them: REVIEWED=$REVIEWED ACCEPT_ALARMS=1 bash tooling/update_artex.sh"; exit 1
+  fi
+  [ "$rc" != 0 ] && [ "$rc" != 2 ] && { echo "[!] the review script failed ($rc)"; exit 1; }
+  echo "    approved: $(git rev-parse --short "$TARGET") (newer upstream commits, if any, are not included)"
+fi
+
+echo "[*] putting your fixes on top of upstream (rebase $BRANCH onto $(git rev-parse --short "$TARGET"))"
+if ! git rebase "$TARGET"; then
   echo "[!] rebase stopped on a conflict. Resolve it (or ask Claude), then:"
   echo "      git rebase --continue   (or git rebase --abort to undo)"
   exit 1
 fi
-git log --oneline upstream/main.."$BRANCH"
+git log --oneline "$TARGET".."$BRANCH"
 
 # Database migrations are numbered (store/migrations/NNNN_name.sql) and artex refuses to start
 # on a clash. When upstream adds a number this fork also uses, the fork's file must move up.
@@ -48,12 +93,16 @@ if [ -n "$dups" ]; then
   exit 1
 fi
 
-echo "[*] Go tests"
-go test ./...
+# Tests run upstream's code, so they get a copy of the tracked files only (git archive: no .env,
+# no untracked files) in throwaway containers without mounts: no home folder, no gh login, no
+# Docker socket. They do have network access, for module downloads.
+echo "[*] Go tests (isolated container)"
+git archive --format=tar HEAD | docker run --rm -i -e CGO_ENABLED=0 golang:1.26-alpine \
+  sh -c 'mkdir /src && tar -x -C /src && cd /src && go test ./...'
 
-echo "[*] UI typecheck + tests (node container)"
-docker run --rm -v "$REPO/web:/src" -v artex-web-nm:/src/node_modules -w /src node:22-alpine \
-  sh -c "npm ci --no-audit --no-fund >/dev/null && npx tsc -b && npx vitest run" | tail -5
+echo "[*] UI typecheck + tests (isolated container)"
+git archive --format=tar HEAD web | docker run --rm -i node:22-alpine \
+  sh -c 'mkdir /s && tar -x -C /s && cd /s/web && npm ci --no-audit --no-fund >/dev/null && npx tsc -b && npx vitest run' | tail -5
 
 if [ "${NO_BUILD:-0}" != "1" ]; then
   # [n]uclei etc. so the pattern does not match this sh -c command line itself

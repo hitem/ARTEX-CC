@@ -79,5 +79,5 @@ docker exec artex-cc-artex-1 egress pick
 | Which VPN exit is active / test all | `which egress exit is active?` | `docker exec artex-cc-artex-1 egress test` |
 | Dashboard | | http://localhost:9400 |
 | Dashboard login link / reset | `I forgot the dashboard password` | `docker exec artex-cc-artex-1 artex-cc web-info --data /app/data` |
-| Update artex (tests, DB backup, rebuild) | `update artex` | `cd ~/docker/ARTEX-CC && bash tooling/update_artex.sh` |
+| Update artex (review, tests, DB backup, rebuild) | `update artex`: Claude reviews new upstream code and asks you before anything runs | `cd ~/docker/ARTEX-CC && bash tooling/update_artex.sh` (stops at the review), then `REVIEWED=<commit> bash tooling/update_artex.sh` |
 | Continue an engagement | `continue the example.com engagement` | engagement picker in the dashboard header |
