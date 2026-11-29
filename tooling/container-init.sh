@@ -25,6 +25,9 @@ echo "== nuclei templates (official projectdiscovery/nuclei-templates)"
 # may not be up yet: drop the proxy that `egress` set in an earlier run; egress sets it again below.
 sed -i '/^# artex-egress-begin/,/^# artex-egress-end/d' /root/.config/nuclei/config.yaml 2>/dev/null
 nuclei -update-templates 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | tail -2
+# nuclei does not load templates through the /root/nuclei-templates symlink (tag and automatic
+# scans then run zero templates without an error): point its config at the real folder.
+sed -i "s#\"/root/nuclei-templates#\"$T/nuclei-templates#g" /root/.config/nuclei/.templates-config.json 2>/dev/null
 
 echo "== nmap script db"
 nmap --script-updatedb 2>&1 | tail -1
@@ -90,4 +93,5 @@ nuclei -version 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | grep -i version
 nmap --version | head -1
 ffuf -V
 echo "templates: $(find /root/nuclei-templates/ -name '*.yaml' 2>/dev/null | wc -l)"
+echo "templates loadable by nuclei: $(nuclei -tl 2>/dev/null | grep -c '\.yaml')"
 echo "== done"
