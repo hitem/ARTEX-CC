@@ -74,9 +74,13 @@ def artex_endpoint():
 
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-if len(sys.argv) < 3:
-    sys.exit("usage: artex_snapshot.py <task_id> <outdir>")
-TASK, OUT = int(sys.argv[1]), sys.argv[2]
+# Options may come anywhere; never take an option (e.g. --force) as the output folder.
+FORCE = "--force" in sys.argv[1:]
+POS = [a for a in sys.argv[1:] if not a.startswith("-")]
+UNKNOWN = [a for a in sys.argv[1:] if a.startswith("-") and a != "--force"]
+if len(POS) != 2 or UNKNOWN or not POS[0].isdigit():
+    sys.exit("usage: artex_snapshot.py <task_id> <outdir> [--force]")
+TASK, OUT = int(POS[0]), POS[1]
 
 URL, HDR = artex_endpoint()
 HDR.update({"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
@@ -125,7 +129,7 @@ def active_task():
         return None
 
 
-if os.path.isdir(OUT) and os.listdir(OUT) and "--force" not in sys.argv[3:]:
+if os.path.isdir(OUT) and os.listdir(OUT) and not FORCE:
     sys.exit(f"artex: {OUT} exists and is not empty; snapshot into a new folder (or add --force)")
 
 rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
