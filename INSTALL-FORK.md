@@ -17,8 +17,10 @@ mkdir -p ~/docker && cd ~/docker
 git clone https://github.com/hitem/ARTEX-CC.git
 cd ARTEX-CC
 
-# 2. Pin the MCP token, so restarts and rebuilds never break the agent's connection
-echo "ARTEX_MCP_TOKEN=$(openssl rand -hex 32)" > .env && chmod 600 .env
+# 2. Secrets in .env: a pinned MCP token (restarts and rebuilds never break the agent's
+#    connection) and a random database password instead of the default "ccartex"
+{ echo "ARTEX_MCP_TOKEN=$(openssl rand -hex 32)"
+  echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"; } > .env && chmod 600 .env
 
 # 3. Build and start (tool data such as nuclei templates and wordlists sets itself up)
 docker compose up -d --build
@@ -80,3 +82,22 @@ record by itself, right after the backup.
 | Agent rules, notes, reports | your workspace folder |
 | Workspace location, never-push names | `~/.config/artex-cc/` |
 | Claude Code MCP registration | `~/.claude.json` |
+
+## Database password on an existing install
+
+Installs from before the step above use the default database password `ccartex`. The database
+is only reachable inside Docker's network, but a random one is better. Postgres only reads
+`POSTGRES_PASSWORD` when the volume is first created, so change it in the database too
+(in `~/docker/ARTEX-CC`, no scans running):
+
+```sh
+PW=$(openssl rand -hex 24)
+printf "ALTER USER ccartex PASSWORD '%s';\n" "$PW" \
+  | docker exec -i artex-cc-postgres-1 sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+echo "POSTGRES_PASSWORD=$PW" >> .env && chmod 600 .env && unset PW
+docker compose up -d      # recreates both containers with the new setting; volumes are kept
+```
+
+The password lives in the database volume, not in a `pg_dump` backup. When you restore a dump
+onto a new install, keep that install's `POSTGRES_PASSWORD` in `.env` (copy only
+`ARTEX_MCP_TOKEN` from the old `.env`), or run the `ALTER USER` above with the old value.

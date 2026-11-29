@@ -101,6 +101,11 @@ git -C "$REPO" remote get-url upstream >/dev/null 2>&1 \
   || { git -C "$REPO" remote add upstream https://github.com/SREsAreHumanToo/ARTEX-CC.git; echo "    remote  upstream added"; }
 git -C "$REPO" fetch -q upstream 2>/dev/null || echo "    [!] could not fetch upstream (offline?)"
 
+if [ -f "$REPO/.env" ] && ! grep -q '^POSTGRES_PASSWORD=' "$REPO/.env"; then
+  echo "[!] the database still uses the default password: see 'Database password on an existing"
+  echo "    install' in INSTALL-FORK.md (or ask the agent to change it)"
+fi
+
 # Web dashboard login: while no password is set, web-info prints a "First login" link
 # with the one-time setup token filled in. Open it in the browser and choose a password.
 echo "[*] web dashboard"
