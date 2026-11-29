@@ -136,9 +136,21 @@ export interface TrafficBinding {
   position: number
 }
 
+export interface FindingAsset {
+  id: number
+  type: string
+  label: string
+}
+
 export interface FindingDetail extends Finding {
   created_at?: string
   traffic_bindings: TrafficBinding[]
+  /** Short title given by the agent; older servers do not send it. */
+  name?: string
+  /** Raw proof (request/response, command output) given by the agent. */
+  evidence?: string
+  /** Affected assets with a display label. */
+  assets?: FindingAsset[]
 }
 
 export interface Asset {

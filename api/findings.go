@@ -93,11 +93,63 @@ func (a *API) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 			if ts, ok := timestamps[f.ID]; ok {
 				result["created_at"] = ts
 			}
+			a.addFindingDetailExtras(r.Context(), f.ID, result)
 			writeJSON(w, http.StatusOK, result)
 			return
 		}
 	}
 	writeError(w, http.StatusNotFound, "finding not found")
+}
+
+// findingAsset is an affected asset as the finding detail page shows it.
+type findingAsset struct {
+	ID    int64  `json:"id"`
+	Type  string `json:"type"`
+	Label string `json:"label"`
+}
+
+// addFindingDetailExtras adds the finding's name, evidence and affected assets
+// to the detail response. They are stored but not part of tools.Finding, which
+// list_findings also returns to agents, so they are read here for the web page
+// only. Best effort: a store without SQL access leaves them out.
+func (a *API) addFindingDetailExtras(ctx context.Context, id int64, result map[string]any) {
+	q, ok := a.store.(dbQuerier)
+	if !ok {
+		return
+	}
+	rows, err := q.QueryContext(ctx,
+		`SELECT f.name, f.evidence, f.asset_ids::text FROM findings f JOIN tasks t ON t.id = f.task_id
+		 WHERE f.id = $1 AND t.exploration_id = $2`, id, a.eid(ctx))
+	if err != nil {
+		return
+	}
+	var name, evidence, assetIDs string
+	found := false
+	if rows.Next() {
+		found = rows.Scan(&name, &evidence, &assetIDs) == nil
+	}
+	rows.Close()
+	if !found {
+		return
+	}
+	result["name"] = name
+	result["evidence"] = evidence
+	assets := []findingAsset{}
+	arows, err := q.QueryContext(ctx,
+		`SELECT id, type, COALESCE(url, domain, ip, app_name, service_name, '') ||
+		        CASE WHEN url IS NULL AND port IS NOT NULL THEN ':' || port ELSE '' END
+		 FROM assets WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)::bigint) ORDER BY id`,
+		assetIDs)
+	if err == nil {
+		for arows.Next() {
+			var fa findingAsset
+			if arows.Scan(&fa.ID, &fa.Type, &fa.Label) == nil {
+				assets = append(assets, fa)
+			}
+		}
+		arows.Close()
+	}
+	result["assets"] = assets
 }
 
 func (a *API) handleDismissFinding(w http.ResponseWriter, r *http.Request) {

@@ -623,9 +623,12 @@ function DetailPanel({
         </div>
 
         <div>
-          <h2 className="text-lg font-semibold text-foreground">{detail.vulnclass}</h2>
+          <h2 className="text-lg font-semibold text-foreground">{detail.name || detail.vulnclass}</h2>
           <div className="mt-1 flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">Finding #{detail.id}</span>
+            <span className="text-xs text-muted-foreground">
+              Finding #{detail.id}
+              {detail.name && detail.vulnclass && <> &middot; {detail.vulnclass}</>}
+            </span>
             <button
               type="button"
               onClick={() => {
@@ -652,13 +655,52 @@ function DetailPanel({
           <p className="text-sm leading-relaxed text-foreground">{detail.summary}</p>
         </div>
 
+        <div>
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">Affected assets</h3>
+          {detail.assets && detail.assets.length > 0 ? (
+            <ul className="flex flex-col gap-1">
+              {detail.assets.map(a => (
+                <li key={a.id} className="flex items-center gap-2 text-sm">
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                    {a.type.replace(/_/g, ' ')}
+                  </span>
+                  <span className="break-all font-mono text-foreground">{a.label || `asset #${a.id}`}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">None linked</p>
+          )}
+        </div>
+
+        <div>
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">Evidence</h3>
+          {detail.evidence ? (
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-3 font-mono text-xs leading-relaxed text-foreground">
+              {detail.evidence}
+            </pre>
+          ) : (
+            <p className="text-sm text-muted-foreground">None recorded</p>
+          )}
+        </div>
+
         <div className="flex gap-4">
           <div>
-            <h3 className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">Status</h3>
+            <h3
+              className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground"
+              title="What happens to the finding: pending (no decision yet), remediated (fixed and retested) or accepted risk"
+            >
+              Resolution
+            </h3>
             <StatusText finding={detail} />
           </div>
           <div>
-            <h3 className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">State</h3>
+            <h3
+              className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground"
+              title="Whether the agent confirmed the issue or it was dismissed as a false positive"
+            >
+              Verification
+            </h3>
             <span className="text-sm text-foreground">{detail.state}</span>
           </div>
           {detail.node_id && (
