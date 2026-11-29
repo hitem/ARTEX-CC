@@ -1,4 +1,5 @@
 # tooling/
+New machine? Start with [INSTALL-FORK.md](../INSTALL-FORK.md).
 
 Helper scripts around the artex-cc container: restoring tool data after a rebuild, choosing an
 outbound exit, recon helpers, and shell access to the artex MCP tools. Nothing here holds
