@@ -603,6 +603,8 @@ func cmdServe(args []string) {
 		go runProxy(t.Start, &proxyFailed, cancel)
 		tools.RegisterTrafficTools(reg, t, s, engCfg.TaskID, engCfg.ExplorationID)
 		slog.Info("recording proxy started", "addr", t.Addr(), "ca_cert", t.CACertPath())
+		// Fork: the container's `egress` helper picks the exit captured requests leave through.
+		go watchUpstreamFile(ctx, t.SetUpstreamProxy, filepath.Join(*dataDir, "traffic", upstreamFileName), upstreamPollInterval)
 	}
 
 	// srv is assigned below; plugin handlers only read it once serving starts.

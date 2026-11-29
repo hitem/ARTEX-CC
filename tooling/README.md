@@ -12,7 +12,7 @@ or machine-specific settings.
 | (automatic) `start.sh` | Entrypoint wrapper: runs `container-init.sh` in the background on every start, then artex. Log: `/app/data/tooling/init.log` |
 | `tooling-init` (`container-init.sh`) | Idempotent tool data setup: nuclei templates, nmap script DB, browser User-Agent for nuclei/ffuf, egress, artex CA trust, SecLists subset (~1.2 MB). Templates and wordlists are kept on the volume (`/app/data/tooling`) |
 | `egress` (`egress.sh`) | Choose the outbound HTTP proxy for curl, nuclei, ffuf and subfinder. `egress help` explains the config (`/app/data/tooling/egress.conf`) |
-| `web_probe <outdir> <host>...` | Non-destructive web probe: headers, ~45 common sensitive paths, bodies. `RECORD=1` goes through the recording proxy so it shows on the Traffic page |
+| `web_probe <outdir> <host>...` | Non-destructive web probe: headers, ~45 common sensitive paths, bodies; recorded on the Traffic page like all curl traffic |
 | `subdomain_enum <domain> [outdir]` | subfinder + crt.sh + certspotter, resolved with dnsx; `BRUTE=1` adds a rate-limited wordlist step with a wildcard check |
 | `recon_dns <domain> [outdir]` | Passive DNS over DoH plus crt.sh |
 | `nuclei_progress <nuclei.err>` | Progress, rate, ETA and errors of a nuclei run started with `-stats -si <n>` |
@@ -38,10 +38,19 @@ Run them with `docker exec artex-cc-artex-1 <command>` (Windows Git Bash: prefix
 
 ## Egress exits (optional)
 
-`egress` points proxy-aware tools at one of several HTTP proxies: VPN containers on the host,
-or any proxy address you have. Not proxied: nmap, dnsx, dig, nc/socat, raw sockets, nuclei
-ssl/network templates and the recording proxy. Use one exit at a time; never rotate exits to get
-around a target's rate limits or blocks.
+Every proxy-aware tool (curl, nuclei, ffuf, subfinder; Python via `eval "$(egress env)"`) goes
+through the artex recording proxy, so all its requests show on the Traffic page. `egress` picks
+where the recording proxy forwards them: one of several HTTP proxies (VPN containers on the host,
+or any proxy address you have) or direct:
+
+    tool -> recording proxy 127.0.0.1:8788 (recorded) -> exit -> target
+
+artex reads the chosen exit from `/app/data/traffic/upstream-proxy` and confirms it in
+`upstream-proxy.applied`; `egress` waits for that and checks the exit IP through the recording
+proxy before it reports success. If the recording proxy is down, these tools fail rather than
+send unrecorded traffic. Not proxied and not recorded: nmap, dnsx, dig, nc/socat, raw sockets
+and nuclei ssl/network templates. Use one exit at a time; never rotate exits to get around a
+target's rate limits or blocks.
 
 For VPN exits, `egress/docker-compose.example.yml` runs four gluetun containers on
 `127.0.0.1:8201-8204`. Copy it with `.env.example` to a folder outside this repo (your

@@ -21,6 +21,9 @@ persist /usr/share/seclists "$T/seclists"
 ln -sfn /usr/share/seclists /usr/share/wordlists
 
 echo "== nuclei templates (official projectdiscovery/nuclei-templates)"
+# Maintenance downloads go direct (like SecLists below), not through the recording proxy, which
+# may not be up yet: drop the proxy that `egress` set in an earlier run; egress sets it again below.
+sed -i '/^# artex-egress-begin/,/^# artex-egress-end/d' /root/.config/nuclei/config.yaml 2>/dev/null
 nuclei -update-templates 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | tail -2
 
 echo "== nmap script db"
@@ -42,9 +45,6 @@ EOF
 mkdir -p /root/.config/ffuf
 printf '[http]\n    headers = ["User-Agent: %s"]\n' "$UA" > /root/.config/ffuf/ffufrc
 
-echo "== egress (config: $T/egress.conf)"
-if [ -s "$T/egress.conf" ]; then egress pick; else echo "not configured: everything goes direct (see 'egress help')"; fi
-
 echo "== trust the artex recording-proxy CA"
 # So tools in the container can use the recording proxy (127.0.0.1:8788) without -k.
 CA=/app/data/traffic/_ca/mitmproxy-ca-cert.pem
@@ -55,6 +55,12 @@ if [ -f "$CA" ]; then
 else
   echo "[!] $CA not found yet; rerun tooling-init later"
 fi
+
+echo "== egress (config: $T/egress.conf)"
+# After the CA step: egress points every proxy-aware tool at the recording proxy (so all target
+# traffic is recorded) and tells artex which exit to forward to, then verifies it end to end.
+[ -s "$T/egress.conf" ] || echo "no exits configured: recorded, then direct (see 'egress help')"
+egress pick || echo "[!] egress could not set up the recorded route; run 'egress pick' and fix before testing"
 
 mkdir -p /root/.john /root/.ssh && chmod 700 /root/.ssh
 

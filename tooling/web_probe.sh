@@ -2,19 +2,12 @@
 # Generic non-destructive web probe. Run inside the artex container:
 #   docker exec artex-cc-artex-1 web_probe <outdir> <host> [host...]
 # Headers (https + http), ~45 common sensitive paths per host, page bodies.
-# Default: goes out through the active egress exit (`egress show`, set via ~/.curlrc).
-# RECORD=1: use the artex recording proxy (127.0.0.1:8788) instead, so requests appear on the
-#   Traffic page; that path egresses direct (system VPN) because artex has no upstream setting. ~3 req/s.
+# Goes through the artex recording proxy (Traffic page) and on to the active egress exit
+# (`egress show`), both set up by `egress` in ~/.curlrc. ~3 req/s.
 OUT="$1"; shift
 mkdir -p "$OUT"
 PX=""
-if [ "${RECORD:-0}" = 1 ]; then
-  curl -s -o /dev/null -m 3 -x http://127.0.0.1:8788 http://example.com && PX="-x http://127.0.0.1:8788 -k"
-  echo "proxy: ${PX:-recording proxy unreachable, using egress}"
-else
-  command -v egress >/dev/null && egress pick -q
-  echo "egress: $(command -v egress >/dev/null && egress show || echo direct)"
-fi
+echo "egress: $(egress show)"
 UA="${ARTEX_TARGET_USER_AGENT:-Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36}"
 
 for h in "$@"; do

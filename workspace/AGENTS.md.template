@@ -30,7 +30,8 @@ one topic at a time, and record the answers in `LOCAL-NOTES.md` (never in the cl
    - **Nothing**: traffic goes out directly (through the host's own connection or VPN). Fine.
    Exits go in `/app/data/tooling/egress.conf` inside the container (format: `egress help`),
    e.g. `docker exec -i artex-cc-artex-1 sh -c 'cat > /app/data/tooling/egress.conf'`. It is on
-   the persistent volume, so it survives rebuilds. Then run `egress pick` and show the result.
+   the persistent volume, so it survives rebuilds. Then run `egress pick` and show the result
+   (it must end without `ERROR`; target traffic is recorded first, then sent to the exit).
    Never echo keys or passwords back in chat.
 4. **Leak guard?** `wsl.exe -- bash -c "cat ~/.config/artex-cc/leak-patterns"` must exist
    (created by `install-workspace.sh`). Ask once whether there are names that must never be
@@ -195,10 +196,12 @@ ARTEX has one active MCP engagement for all clients; do not run two agents on di
 - Use `$ARTEX_TARGET_USER_AGENT` everywhere: `curl -A "$ARTEX_TARGET_USER_AGENT"`, nuclei/ffuf (configured by `container-init.sh`), `nmap --script-args http.useragent="$ARTEX_TARGET_USER_AGENT"`, Python `User-Agent` headers.
 - Send target traffic from the container, not from the host.
 
-## Network egress (optional)
+## Recorded traffic and network egress
 
-- With egress exits configured (first-run checklist, item 3), proxy-aware tools (curl, nuclei, ffuf, subfinder; Python via `eval "$(egress env)"`) go through the active exit. Run `egress pick` or `egress show` before a scan and record the source IP in the report.
-- Not proxied: nmap, dnsx, dig, nc/socat, raw sockets, nuclei ssl/network templates and the recording proxy.
+- All target traffic must show on the Traffic page, in every engagement. Proxy-aware tools (curl, nuclei, ffuf, subfinder; Python via `eval "$(egress env)"`) are set by `egress` to go through the recording proxy (`127.0.0.1:8788` in the container), which forwards to the active exit or direct: tool -> recording proxy -> exit -> target. Never bypass it (no `-x`/`--proxy` to an exit, no `--noproxy`, no tool-specific proxy flags pointing elsewhere).
+- Run `egress pick` (or `egress use <name>`) before testing. It only reports success after artex confirmed the exit and the exit IP was seen through the recording proxy; on an `ERROR`, stop and fix. `egress show` warns when artex has applied a different route. Record the source IP in the report.
+- After the first request, check that it appears in Traffic (`traffic_hosts` / `traffic_search`) before continuing.
+- Not proxied and not recorded: nmap, dnsx, dig, nc/socat, raw sockets and nuclei ssl/network templates; they go out direct. Save their output as evidence, and tell the user before using them.
 - Use one exit at a time. Never rotate exits to get around a target's rate limits, WAF or blocks.
 
 ## Scan rates and nuclei
