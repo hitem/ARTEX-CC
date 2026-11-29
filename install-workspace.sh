@@ -51,10 +51,14 @@ copy() { # $1=repo-relative source, $2=destination
 echo "[*] host helpers"
 for f in artex_call.py artex_upload_evidence.py artex_snapshot.py; do copy "tooling/$f" "$WS/tooling/$f"; done
 
+# Escape a value for the replacement side of sed s|...|...|: a Windows path's
+# backslashes (\A, \_, \a ...) would otherwise be eaten.
+sed_esc() { printf '%s' "$1" | sed -e 's/[\\|&]/\\&/g'; }
 echo "[*] agent rules"
 for name in CLAUDE.md AGENTS.md; do
   if [ -e "$WS/$name" ]; then echo "    keep    $name"; continue; fi
-  sed -e "s|{{WORKSPACE}}|$WS_SHOW|g" -e "s|{{REPO}}|$REPO_SHOW|g" -e "s|{{BRANCH}}|$BRANCH|g" \
+  sed -e "s|{{WORKSPACE}}|$(sed_esc "$WS_SHOW")|g" -e "s|{{REPO}}|$(sed_esc "$REPO_SHOW")|g" \
+      -e "s|{{BRANCH}}|$(sed_esc "$BRANCH")|g" \
     "$REPO/workspace/AGENTS.md.template" > "$WS/$name"
   echo "    create  $name"
 done

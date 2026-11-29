@@ -51,6 +51,7 @@ machine may be committed or pushed there: no engagement data or target names (us
 hostnames, IP addresses or local paths. Machine-specific settings belong in this workspace,
 in `/app/data` inside the container, or in `~/.config/artex-cc/`. Before any push, run
 `python3 tooling/leakcheck.py` in the clone (the pre-push hook does this too) and fix every hit.
+Never bypass the hook with `--no-verify`.
 
 ## Infrastructure
 
