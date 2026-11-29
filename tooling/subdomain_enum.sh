@@ -1,7 +1,7 @@
 #!/bin/sh
 # Passive subdomain enumeration + resolution, run inside the artex container.
 #
-#   MSYS_NO_PATHCONV=1 docker exec -i artex-cc-artex-1 sh -s example.com /tmp/enum-example.com < tooling/subdomain_enum.sh
+#   docker exec artex-cc-artex-1 subdomain_enum example.com /tmp/enum-example.com
 #   add -e BRUTE=1 to docker exec for the (active, rate-limited) wordlist step
 #   docker cp artex-cc-artex-1:/tmp/enum-example.com/. <target>/<date>/raw/subdomains/
 #
@@ -74,7 +74,7 @@ if [ "${BRUTE:-0}" = "1" ]; then
     echo "[*] wordlist resolution ($(wc -l < "$WL") names, rate-limited)"
     dnsx -d "$D" -w "$WL" -r "$RESOLVER" -rl "${BRUTE_RATE:-50}" -silent -o brute.txt </dev/null >/dev/null 2>brute.err || true
   else
-    echo "[!] wordlist $WL missing (run tooling/container-init.sh)"
+    echo "[!] wordlist $WL missing (run tooling-init)"
   fi
 fi
 

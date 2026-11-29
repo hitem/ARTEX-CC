@@ -1,7 +1,7 @@
 #!/bin/sh
 # Show progress of a running nuclei scan that was started with -stats -si <n> 2>/path/to/err.
-# Usage (Windows Git Bash or WSL):
-#   MSYS_NO_PATHCONV=1 docker exec -i artex-cc-artex-1 sh -s /tmp/<run>/nuclei.err < tooling/nuclei_progress.sh
+# Usage (prefix MSYS_NO_PATHCONV=1 in Windows Git Bash):
+#   docker exec artex-cc-artex-1 nuclei_progress /tmp/<run>/nuclei.err
 ERR="${1:?usage: nuclei_progress.sh <nuclei stderr file>}"
 OUT="${ERR%.err}.jsonl"
 pgrep -f "nuclei " >/dev/null && echo "state:     running" || echo "state:     finished / not running"

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Passive DNS / CT recon for a domain. Stdlib only (DNS-over-HTTPS via Cloudflare + crt.sh).
 Usage: python -I recon_dns.py <domain> <outdir>
 Writes: dns_records.json, crtsh.json, subdomains.txt, subdomain_resolution.json

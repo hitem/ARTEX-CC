@@ -4,7 +4,7 @@
 #
 #   cp .env.example .env     # fill in your WireGuard key/address (never commit .env)
 #   docker compose up -d
-#   then set EGRESS_EXITS in tooling/egress.local to match the ports below.
+#   then list the exits in /app/data/tooling/egress.conf in the artex container (egress help).
 #
 # Ports bind to 127.0.0.1 so the proxies are not open to your LAN. Docker Desktop still
 # reaches them from containers as host.docker.internal:<port>. On Linux without Docker

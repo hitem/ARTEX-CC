@@ -1,0 +1,105 @@
+#!/bin/bash
+# Set up your local ARTEX workspace (the project folder you open in Claude Code or Codex),
+# and the leak guard that stops personal data from being pushed to GitHub.
+#
+#   bash install-workspace.sh [workspace-path]     # asks for the path when omitted
+#   bash install-workspace.sh --update [path]      # also refresh the helper scripts
+#
+# The path may be a Linux path or a Windows path (<drive>:\path\to\workspace, converted with wslpath).
+# Into the workspace (existing files are never overwritten, except scripts with --update):
+#   CLAUDE.md, AGENTS.md     agent rules from workspace/AGENTS.md.template, with a first-run
+#                            checklist: the agent checks the setup and asks you what it needs
+#   tooling/                 host-side helpers (artex_call.py, artex_upload_evidence.py)
+# Outside the repo and the workspace:
+#   ~/.config/artex-cc/config         where the clone and the workspace are
+#   ~/.config/artex-cc/leak-patterns  names that must never be pushed (clients, your name...)
+# In this clone: a git pre-push hook running tooling/leakcheck.py, and the upstream remote.
+# The container's own tools need nothing from here: they are built into the image.
+set -euo pipefail
+UPDATE=0
+[ "${1:-}" = "--update" ] && { UPDATE=1; shift; }
+REPO="$(cd "$(dirname "$0")" && pwd)"
+CFG_DIR="$HOME/.config/artex-cc"
+mkdir -p "$CFG_DIR" && chmod 700 "$CFG_DIR"
+WORKSPACE=""
+# shellcheck disable=SC1091
+[ -f "$CFG_DIR/config" ] && . "$CFG_DIR/config"
+
+WS_IN="${1:-}"
+if [ -z "$WS_IN" ]; then
+  DEFAULT="${WORKSPACE:-$HOME/artex-workspace}"
+  read -r -p "Workspace (project folder) [$DEFAULT]: " WS_IN
+  WS_IN="${WS_IN:-$DEFAULT}"
+fi
+if printf '%s' "$WS_IN" | grep -qE '^[A-Za-z]:[\\/]|\\'; then   # Windows path
+  command -v wslpath >/dev/null || { echo "[!] Windows path given but wslpath is not available"; exit 1; }
+  WS="$(wslpath -u "$WS_IN")"
+else
+  WS="${WS_IN/#\~/$HOME}"
+fi
+mkdir -p "$WS/tooling"
+WS="$(cd "$WS" && pwd)"
+if [[ "$WS" == /mnt/* ]] && command -v wslpath >/dev/null; then WS_SHOW="$(wslpath -w "$WS")"; else WS_SHOW="$WS"; fi
+REPO_SHOW="${REPO/#$HOME/\~}"
+BRANCH="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)"
+echo "[*] workspace: $WS_SHOW"
+
+copy() { # $1=repo-relative source, $2=destination
+  if [ -e "$2" ] && [ "$UPDATE" != 1 ]; then echo "    keep    ${2#"$WS"/}"; return; fi
+  cp "$REPO/$1" "$2"; echo "    copy    ${2#"$WS"/}"
+}
+echo "[*] host helpers"
+for f in artex_call.py artex_upload_evidence.py; do copy "tooling/$f" "$WS/tooling/$f"; done
+
+echo "[*] agent rules"
+for name in CLAUDE.md AGENTS.md; do
+  if [ -e "$WS/$name" ]; then echo "    keep    $name"; continue; fi
+  sed -e "s|{{WORKSPACE}}|$WS_SHOW|g" -e "s|{{REPO}}|$REPO_SHOW|g" -e "s|{{BRANCH}}|$BRANCH|g" \
+    "$REPO/workspace/AGENTS.md.template" > "$WS/$name"
+  echo "    create  $name"
+done
+
+echo "[*] local config ($CFG_DIR, not in any repo)"
+cat > "$CFG_DIR/config" <<EOF
+# Written by install-workspace.sh. Local only.
+REPO="$REPO"
+WORKSPACE="$WS_IN"
+WORKSPACE_LINUX="$WS"
+EOF
+if [ ! -f "$CFG_DIR/leak-patterns" ]; then
+  cat > "$CFG_DIR/leak-patterns" <<'EOF'
+# One case-insensitive regex per line (escape dots: example\.com). tooling/leakcheck.py blocks
+# any push whose added lines or commit messages match. Folder names in your workspace (your
+# targets) are checked automatically. Add client names and domains, your real name, company,
+# internal hostnames, VPN account numbers...
+EOF
+  chmod 600 "$CFG_DIR/leak-patterns"
+  echo "    create  leak-patterns"
+  if [ -t 0 ]; then
+    read -r -p "    Names that must never be pushed (comma-separated; Enter to skip, the agent can add them later): " NAMES
+    printf '%s\n' "$NAMES" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' \
+      | sed 's/[.[\*^$()+?{|]/\\&/g' >> "$CFG_DIR/leak-patterns" || true
+  fi
+else
+  echo "    keep    leak-patterns"
+fi
+
+echo "[*] git: pre-push leak guard and upstream remote"
+HOOK="$(git -C "$REPO" rev-parse --git-path hooks)/pre-push"
+case "$HOOK" in /*) ;; *) HOOK="$REPO/$HOOK";; esac
+if [ -e "$HOOK" ] && ! grep -q leakcheck "$HOOK"; then
+  echo "    [!] $HOOK exists and is not ours; add:  python3 \"$REPO/tooling/leakcheck.py\" --pre-push"
+else
+  printf '#!/bin/sh\n# installed by install-workspace.sh\nexec python3 "%s/tooling/leakcheck.py" --pre-push\n' "$REPO" > "$HOOK"
+  chmod +x "$HOOK"; echo "    hook    installed"
+fi
+git -C "$REPO" remote get-url upstream >/dev/null 2>&1 \
+  || { git -C "$REPO" remote add upstream https://github.com/SREsAreHumanToo/ARTEX-CC.git; echo "    remote  upstream added"; }
+git -C "$REPO" fetch -q upstream 2>/dev/null || echo "    [!] could not fetch upstream (offline?)"
+
+cat <<EOF
+
+[+] done. Open this folder in Claude Code or Codex:  $WS_SHOW
+    The agent reads CLAUDE.md / AGENTS.md there, checks the setup, and asks you about
+    anything it needs (VPN or proxy exits, names to keep out of git).
+EOF

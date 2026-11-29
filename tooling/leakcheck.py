@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Block pushes that would publish secrets or machine-specific data.
+
+Scans the lines your commits add on top of upstream (not upstream's own code), plus their
+commit messages and author/committer emails, for:
+  - private keys, WireGuard-style keys, bearer tokens, password assignments
+  - home and drive paths (/home/<user>, /mnt/<drive>, C:\\...), VPN exit hostnames
+  - public IPv4 addresses (private, loopback and documentation ranges are fine)
+  - your own names: target names from your workspace folders, $USER, hostname, a
+    non-noreply git email, and every regex in the local pattern file
+
+The local pattern file and the workspace location live OUTSIDE the repo, in
+~/.config/artex-cc/ (written by install-workspace.sh), so the list itself is never committed.
+
+Usage:  python3 tooling/leakcheck.py [<range>]      default range: <upstream>..HEAD
+As a pre-push hook it is installed by install-workspace.sh and checks each pushed ref.
+Suppress a known-safe line by adding the comment marker  leakcheck:allow  to it.
+"""
+import getpass, ipaddress, os, re, socket, subprocess, sys
+
+CFG_DIR = os.path.expanduser("~/.config/artex-cc")
+PATTERN_FILE = os.path.join(CFG_DIR, "leak-patterns")
+CONFIG_FILE = os.path.join(CFG_DIR, "config")
+SKIP_DIRS = {"tooling", "backups", "web", "node_modules", "lists", "raw", "evidence", "scripts", "artex"}
+GENERIC_NAMES = {"root", "user", "admin", "probe", "test", "ubuntu", "docker", "localhost", "space"}
+
+BUILTIN = [
+    ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("WireGuard/base64 key", r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=(?![A-Za-z0-9+/=])"),
+    ("key assignment", r"(?i)(private_key|secret|password|passwd|api_key|token)\s*[:=]\s*['\"]?[A-Za-z0-9+/_\-]{16,}"),
+    ("bearer token", r"(?i)bearer\s+[A-Za-z0-9._\-]{20,}"),
+    ("home path", r"/home/(?!user\b|you\b|<)[a-z_][a-z0-9_\-]*/"),
+    ("WSL drive path", r"/mnt/[a-z]/"),
+    ("Windows path", r"\b[A-Za-z]:\\(?!\\)[A-Za-z_]"),
+    ("Windows user dir", r"(?i)\\users\\(?!public\b|<)[a-z0-9._\-]+"),
+    ("VPN exit hostname", r"\b[a-z]{2}-[a-z]{3}-(wg|ovpn)-\d{3}\b"),
+]
+# not after "/" or "v": version strings like Chrome/142.0.0.0 or v1.2.3.4
+IPV4 = re.compile(r"(?<![\d./vV])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False).stdout
+
+
+def read_config():
+    cfg = {}
+    if os.path.isfile(CONFIG_FILE):
+        for line in open(CONFIG_FILE, encoding="utf-8"):
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip().strip('"')
+    return cfg
+
+
+def personal_patterns():
+    pats = []
+    if os.path.isfile(PATTERN_FILE):
+        for line in open(PATTERN_FILE, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#"):
+                pats.append(("local pattern", line))
+    ws = read_config().get("WORKSPACE_LINUX", "")
+    if ws and os.path.isdir(ws):
+        for d in os.listdir(ws):
+            if os.path.isdir(os.path.join(ws, d)) and not d.startswith(".") and d.lower() not in SKIP_DIRS and len(d) >= 4:
+                pats.append(("workspace target folder", re.escape(d)))
+    for name in {getpass.getuser(), socket.gethostname().split(".")[0]}:
+        if name and name.lower() not in GENERIC_NAMES and len(name) >= 4:
+            pats.append(("local user/host name", r"\b" + re.escape(name) + r"\b"))
+    email = git("config", "user.email").strip()
+    if email and "noreply" not in email:
+        pats.append(("your git email", re.escape(email)))
+        local = email.split("@")[0]
+        if len(local) >= 4:
+            pats.append(("your email name", re.escape(local)))
+    return pats
+
+
+def public_ip(s):
+    try:
+        ip = ipaddress.ip_address(s)
+    except ValueError:
+        return False
+    doc = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+    return ip.is_global and not any(ip in n for n in doc)
+
+
+def base_ref():
+    for ref in ("upstream/main", "origin/main"):
+        if git("rev-parse", "--verify", "-q", ref).strip():
+            return ref
+    sys.exit("leakcheck: no upstream/main or origin/main to compare with")
+
+
+def scan(rng):
+    checks = [(label, re.compile(p, re.I if label != "WireGuard/base64 key" else 0)) for label, p in BUILTIN + personal_patterns()]
+    hits = []
+
+    def check(where, text):
+        if "leakcheck:allow" in text:
+            return
+        for label, rx in checks:
+            if rx.search(text):
+                hits.append(f"{where}: [{label}] {text.strip()[:160]}")
+        for m in IPV4.finditer(text):
+            if public_ip(m.group(1)):
+                hits.append(f"{where}: [public IP {m.group(1)}] {text.strip()[:160]}")
+
+    base, _, head = rng.partition("..")
+    f, ln = "?", 0
+    for line in git("diff", "-U0", "--no-color", f"{base}...{head or 'HEAD'}").splitlines():
+        if line.startswith("+++ "):
+            f = line[6:] if line.startswith("+++ b/") else line[4:]
+        elif line.startswith("@@"):
+            m = re.search(r"\+(\d+)", line)
+            ln = int(m.group(1)) - 1 if m else 0
+        elif line.startswith("+") and not line.startswith("+++"):
+            ln += 1
+            check(f"{f}:{ln}", line[1:])
+    for entry in git("log", "--format=%h%x00%ae%x00%ce%x00%B%x1e", rng).split("\x1e"):
+        parts = entry.strip("\n").split("\x00")
+        if len(parts) < 4:
+            continue
+        h, ae, ce, msg = parts
+        for e in {ae, ce}:
+            if e and "noreply" not in e:
+                hits.append(f"commit {h}: [non-noreply email] {e}")
+        for mline in msg.splitlines():
+            check(f"commit {h} message", mline)
+    return hits
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--pre-push":
+        ranges = []
+        zero = "0" * 40
+        for line in sys.stdin:
+            parts = line.split()
+            if len(parts) == 4 and parts[1] != zero:  # skip branch deletions
+                ranges.append(f"{base_ref()}..{parts[1]}")
+    else:
+        ranges = [sys.argv[1] if len(sys.argv) > 1 else f"{base_ref()}..HEAD"]
+    hits = [h for r in ranges for h in scan(r)]
+    if hits:
+        print("leakcheck: possible sensitive or machine-specific data, push blocked:\n", file=sys.stderr)
+        print("\n".join(f"  {h}" for h in hits), file=sys.stderr)
+        print("\nFix the commits (use example.com / placeholders), or mark a known-safe line with"
+              " 'leakcheck:allow'. Bypass once with git push --no-verify only if you are sure.", file=sys.stderr)
+        sys.exit(1)
+    print(f"leakcheck: clean ({', '.join(ranges)})")
+
+
+if __name__ == "__main__":
+    main()

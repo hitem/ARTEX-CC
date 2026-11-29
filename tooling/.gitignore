@@ -1,4 +1,5 @@
 # Local, machine-specific files: never commit
-egress.local
 egress/.env
 TOOLING.md
+LOCAL-NOTES.md
+__pycache__/

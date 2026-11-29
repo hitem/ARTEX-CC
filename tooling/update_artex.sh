@@ -1,23 +1,21 @@
 #!/bin/bash
-# Update the artex-cc fork from upstream, rebuild and restore container tooling.
+# Update this fork from upstream, test, back up the database, rebuild.
 #
-# Run from a clone of your fork (Linux/WSL, where docker compose runs):
+# Run in the clone (Linux/WSL, where docker compose runs):
 #   bash tooling/update_artex.sh
-# Options:      PUSH=1     also push the rebased branch to your fork (force-with-lease)
-#               NO_BUILD=1 rebase + test only, no image rebuild
+# Options:      PUSH=1     also push the rebased branch to your fork (force-with-lease;
+#                          the pre-push leak guard still runs)
+#               NO_BUILD=1 rebase + test only, no backup or rebuild
 #               FORCE=1    rebuild even if scans are running in the container
-#               REPO=<path> BRANCH=<name>  override the clone / branch (defaults: this
-#                          script's repo and its current branch)
+#               BACKUP_DIR=<dir>  where the database dump goes (default ~/artex-backups)
 #
 # Remotes: origin = your fork, upstream = github.com/SREsAreHumanToo/ARTEX-CC
-#   (git remote add upstream https://github.com/SREsAreHumanToo/ARTEX-CC.git).
-# The MCP token lives in the untracked .env, so it survives updates.
+# (install-workspace.sh adds upstream). The MCP token lives in the untracked .env.
+# Tool data is restored automatically when the container starts (/app/data/tooling/init.log).
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="${REPO:-$(git -C "$HERE" rev-parse --show-toplevel)}"
+REPO="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cd "$REPO"
-BRANCH="${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}"
-TOOLING="$REPO/tooling"
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [ "$BRANCH" != main ] || { echo "[!] run this on your feature branch, not main"; exit 1; }
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -40,7 +38,7 @@ fi
 git log --oneline main.."$BRANCH"
 
 echo "[*] Go tests"
-go test ./api/ ./web/ ./cmd/... ./mcpserver/
+go test ./...
 
 echo "[*] UI typecheck + tests (node container)"
 docker run --rm -v "$REPO/web:/src" -v artex-web-nm:/src/node_modules -w /src node:22-alpine \
@@ -54,14 +52,20 @@ if [ "${NO_BUILD:-0}" != "1" ]; then
     echo "$running"
     echo "    wait for them to finish, or rerun with FORCE=1"; exit 1
   fi
+  B="${BACKUP_DIR:-$HOME/artex-backups}"; mkdir -p "$B"
+  F="$B/artex-db-$(date +%F-%H%M).dump"
+  echo "[*] backing up the database to $F"
+  docker exec artex-cc-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$F"
+  [ -s "$F" ] || { echo "[!] backup is empty, not rebuilding"; exit 1; }
   echo "[*] rebuilding and recreating the artex container"
   docker compose build artex
   docker compose up -d artex
-  sleep 5
-  echo "[*] restoring container tooling (templates, wordlists, egress, CA trust)"
-  docker cp "$TOOLING/egress.sh" artex-cc-artex-1:/tmp/egress.sh
-  [ -f "$TOOLING/egress.local" ] && docker cp "$TOOLING/egress.local" artex-cc-artex-1:/tmp/egress.local
-  docker exec -i artex-cc-artex-1 sh -s < "$TOOLING/container-init.sh" | tail -8
+  echo "[*] waiting for the tool data setup (log: /app/data/tooling/init.log)"
+  for _ in $(seq 120); do
+    docker exec artex-cc-artex-1 grep -q '^== done' /app/data/tooling/init.log 2>/dev/null && break
+    sleep 5
+  done
+  docker exec artex-cc-artex-1 tail -6 /app/data/tooling/init.log || true
 fi
 
 if [ "${PUSH:-0}" = "1" ]; then

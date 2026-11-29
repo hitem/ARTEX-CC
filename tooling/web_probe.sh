@@ -1,6 +1,6 @@
 #!/bin/sh
 # Generic non-destructive web probe. Run inside the artex container:
-#   docker exec -i artex-cc-artex-1 sh -s <outdir> <host> [host...] < web_probe.sh
+#   docker exec artex-cc-artex-1 web_probe <outdir> <host> [host...]
 # Headers (https + http), ~45 common sensitive paths per host, page bodies.
 # Default: goes out through the active egress exit (`egress show`, set via ~/.curlrc).
 # RECORD=1: use the artex recording proxy (127.0.0.1:8788) instead, so requests appear on the
