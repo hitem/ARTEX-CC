@@ -1,5 +1,7 @@
 # Installing this fork
 
+> **Short version:** [QUICKSTART.md](QUICKSTART.md), three copy-paste steps.
+
 This fork adds the engagement picker, finding resolution
 (remediated / accepted risk), a browser User-Agent for target traffic, subfinder/dnsx and a
 set of helpers built into the image, automatic tool data setup on every start, and a leak guard
