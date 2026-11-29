@@ -1,10 +1,13 @@
 """Snapshot an artex engagement to disk (JSON export + CSV export + artex markdown report).
 
-Usage:  python -I artex_snapshot.py <task_id> <outdir>
+Usage:  python -I artex_snapshot.py <task_id> <outdir> [--force]
 Writes artex_export.json, artex_export_csv.txt and artex_report.md (the report's artex/ folder).
+Refuses a non-empty <outdir> unless --force, stops on any MCP tool error, and writes nothing if the
+active engagement changed while the report was generated (generate_report has no task_id and uses
+the server's shared active engagement). The previous active engagement is restored afterwards.
 Finds the artex MCP URL and token by itself (any agent): ARTEX_MCP_TOKEN / ARTEX_MCP_URL,
 the clone's .env, or Claude Code's ~/.claude.json. Nothing secret is stored here.
-Note: switches the artex server's active engagement to <task_id>.
+Note: switches the artex server's active engagement to <task_id> while it runs.
 """
 import json, os, sys, urllib.request, urllib.error, subprocess
 
@@ -109,16 +112,46 @@ def rpc(method, params=None, notify=False):
 
 def call(tool, args=None):
     res = rpc("tools/call", {"name": tool, "arguments": args or {}})
-    return "".join(c.get("text", "") for c in res.get("content", []))
+    text = "".join(c.get("text", "") for c in res.get("content", []))
+    if res.get("isError"):
+        sys.exit(f"artex: {tool} failed, nothing written: {text[:300]}")
+    return text
 
+
+def active_task():
+    try:
+        return json.loads(call("engagement_status")).get("task_id")
+    except ValueError:
+        return None
+
+
+if os.path.isdir(OUT) and os.listdir(OUT) and "--force" not in sys.argv[3:]:
+    sys.exit(f"artex: {OUT} exists and is not empty; snapshot into a new folder (or add --force)")
 
 rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                    "clientInfo": {"name": "artex-snapshot", "version": "1"}})
 rpc("notifications/initialized", notify=True)
-print(call("switch_engagement", {"task_id": TASK}))
+before = active_task()
+call("switch_engagement", {"task_id": TASK})
+try:
+    exp = json.loads(call("export_engagement", {"format": "json", "task_id": TASK}))
+    csv = call("export_engagement", {"format": "csv", "task_id": TASK})
+    report = call("generate_report")
+    if active_task() != TASK:
+        sys.exit("artex: the active engagement changed while the report was generated (another client "
+                 "switched it); nothing written. Run the snapshot again.")
+finally:
+    if before is not None and before != TASK:
+        try:
+            call("switch_engagement", {"task_id": before})
+        except SystemExit:
+            print(f"artex: [!] could not switch back to engagement {before}", file=sys.stderr)
+
 os.makedirs(OUT, exist_ok=True)
-exp = call("export_engagement", {"format": "json", "task_id": TASK})
-open(os.path.join(OUT, "artex_export.json"), "w", encoding="utf-8").write(json.dumps(json.loads(exp), indent=2, ensure_ascii=False))
-open(os.path.join(OUT, "artex_export_csv.txt"), "w", encoding="utf-8").write(call("export_engagement", {"format": "csv", "task_id": TASK}))
-open(os.path.join(OUT, "artex_report.md"), "w", encoding="utf-8").write(call("generate_report"))
-print("snapshot written to", OUT)
+files = {"artex_export.json": json.dumps(exp, indent=2, ensure_ascii=False),
+         "artex_export_csv.txt": csv, "artex_report.md": report}
+for name, text in files.items():
+    with open(os.path.join(OUT, name), "w", encoding="utf-8") as fh:
+        fh.write(text)
+print(f"snapshot of engagement {TASK} written to {OUT}"
+      + (f" (active engagement switched back to {before})" if before not in (None, TASK) else ""))

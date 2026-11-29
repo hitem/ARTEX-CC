@@ -12,9 +12,9 @@ At the start of a session, read `LOCAL-NOTES.md` (machine-specific decisions and
 override the defaults here), then check these quietly. Ask the user only about what is missing,
 one topic at a time, and record the answers in `LOCAL-NOTES.md` (never in the clone at `{{REPO}}`).
 
-1. **ARTEX MCP connected?** If the artex tools are missing, read the token with
-   `wsl.exe -- bash -c "grep ARTEX_MCP_TOKEN {{REPO}}/.env"` and give the user the
-   `claude mcp add` command below (Codex: the config below). Never paste the token into files.
+1. **ARTEX MCP connected?** If the artex tools are missing, give the user the commands under
+   "Connecting an agent to ARTEX" below. They read the token from `.env` and pass it on without
+   showing it. Never read, print or paste the token yourself (not in chat, tool output or files).
 2. **Container running, tool data ready?** `docker ps` should list `artex-cc-artex-1`.
    `docker exec artex-cc-artex-1 tail -5 /app/data/tooling/init.log` should end with `== done`
    (it runs by itself on every container start; rerun with `docker exec artex-cc-artex-1 tooling-init`).
@@ -70,8 +70,17 @@ read them before committing. Placeholders that pass the guard: `example.com`, `<
 
 ### Connecting an agent to ARTEX
 
-- Claude Code: `claude mcp add --transport http --scope user artex http://localhost:9400/mcp --header "Authorization: Bearer <token>"`, then `/mcp`.
-- Codex: add a streamable-HTTP server in `~/.codex/config.toml`:
+- Claude Code (PowerShell, the user runs it; the token is never shown):
+  ```powershell
+  $t = wsl.exe -- bash -c "sed -n 's/^ARTEX_MCP_TOKEN=//p' {{REPO}}/.env"
+  claude mcp add --transport http --scope user artex http://localhost:9400/mcp --header "Authorization: Bearer $t"; Remove-Variable t
+  ```
+  then `/mcp`. If `artex` is already registered: `claude mcp remove artex -s user` first.
+- Codex: set the token as a user environment variable (PowerShell, then restart Codex):
+  ```powershell
+  [Environment]::SetEnvironmentVariable('ARTEX_MCP_TOKEN', (wsl.exe -- bash -c "sed -n 's/^ARTEX_MCP_TOKEN=//p' {{REPO}}/.env"), 'User')
+  ```
+  and add a streamable-HTTP server in `~/.codex/config.toml`:
   ```toml
   [mcp_servers.artex]
   url = "http://localhost:9400/mcp"
