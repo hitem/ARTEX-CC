@@ -8,8 +8,9 @@ before anything that needs approval (below).
 
 ## First-run checklist
 
-At the start of a session, check these quietly. Ask the user only about what is missing, one
-topic at a time, and record the answers in `LOCAL-NOTES.md` (never in the clone at `{{REPO}}`).
+At the start of a session, read `LOCAL-NOTES.md` (machine-specific decisions and lessons; they
+override the defaults here), then check these quietly. Ask the user only about what is missing,
+one topic at a time, and record the answers in `LOCAL-NOTES.md` (never in the clone at `{{REPO}}`).
 
 1. **ARTEX MCP connected?** If the artex tools are missing, read the token with
    `wsl.exe -- bash -c "grep ARTEX_MCP_TOKEN {{REPO}}/.env"` and give the user the
@@ -33,8 +34,9 @@ topic at a time, and record the answers in `LOCAL-NOTES.md` (never in the clone 
    Never echo keys or passwords back in chat.
 4. **Leak guard?** `wsl.exe -- bash -c "cat ~/.config/artex-cc/leak-patterns"` must exist
    (created by `install-workspace.sh`). Ask once whether there are names that must never be
-   published (clients, their domains, the user's name, company) and append them, one escaped
-   regex per line. Workspace folder names (targets) are already covered.
+   published (clients, the user's name, company) and append them, one escaped regex per line.
+   Covered automatically, no list needed: every artex engagement target (goals, descriptions,
+   scope; all subdomains), workspace folder names, Linux/Windows user names and hostname.
 5. **Web dashboard password set?** `docker exec artex-cc-artex-1 artex-cc web-info --data /app/data`.
    If it shows a `Setup token`, no password has been chosen yet: give the user the
    `First login` link from that output (it opens the password page with the one-time token
@@ -51,13 +53,17 @@ machine may be committed or pushed there: no engagement data or target names (us
 hostnames, IP addresses or local paths. Machine-specific settings belong in this workspace,
 in `/app/data` inside the container, or in `~/.config/artex-cc/`. Before any push, run
 `python3 tooling/leakcheck.py` in the clone (the pre-push hook does this too) and fix every hit.
-Never bypass the hook with `--no-verify`.
+Never bypass the hook with `--no-verify`. Commit messages, branch names and PR text count too:
+read them before committing. Placeholders that pass the guard: `example.com`, `<drive>:\path`,
+`<name>`. Ask the user before every push.
 
 ## Infrastructure
 
 - Workspace: `{{WORKSPACE}}`. The agent runs natively on Windows (or Linux).
 - ARTEX-CC runs in Docker from the clone at `{{REPO}}` (branch `{{BRANCH}}`).
 - MCP endpoint: `http://localhost:9400/mcp` (bearer = `ARTEX_MCP_TOKEN` from `{{REPO}}/.env`).
+- `{{REPO}}/.env` (owner-only) holds `ARTEX_MCP_TOKEN` and `POSTGRES_PASSWORD`; never print it.
+- Install guide: `QUICKSTART.md` (short) and `INSTALL-FORK.md` (details) in the clone.
 - Web dashboard: `http://localhost:9400` (engagement picker in the header).
 - Recording proxy: `http://localhost:8788` (host clients need the credentials in `/app/data/proxy-auth`).
 - Docker container: `artex-cc-artex-1`
@@ -144,6 +150,10 @@ tests or runs new upstream code before it is approved.
 - Container tool data is restored automatically on every start; templates, wordlists and the egress config are kept on the volume under `/app/data/tooling`.
 - Never delete Docker volumes, engagement data or evidence without explicit approval. Never run `docker compose down -v`.
 - Back up the database before rebuilds that add migrations. Ask before downloading large datasets.
+- Restoring a backup: the database password lives in the Postgres volume, not in a dump. Keep the
+  install's `POSTGRES_PASSWORD` in `.env` and copy only `ARTEX_MCP_TOKEN` from an old `.env`
+  (see "Database password on an existing install" in `INSTALL-FORK.md`). Back up the current
+  state first and look at what a restore would overwrite.
 - Do not rebuild while scans run; `update_artex.sh` refuses unless `FORCE=1`.
 
 ## Routine maintenance (pre-approved, inside the container only)
