@@ -95,7 +95,6 @@ in `/app/data` inside the container, or in `~/.config/artex-cc/`. Before any pus
 - Ask for approval before active testing, destructive operations, software installations or infrastructure changes.
 - Never expose credentials or tokens in reports or chat.
 - Use neutral placeholders (e.g. `info@example.com`), not real people's names or addresses, as examples.
-- Services a provider shares between many customers (shared hosting FTP/SSH, CDN edges, SaaS mail) are out of scope without the provider's written permission, even when the target's name points at them: no credential attacks or probing there.
 
 ## Dependencies
 
