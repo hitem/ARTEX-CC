@@ -1,8 +1,14 @@
 """Call any artex MCP tool from the command line.
 
-Usage:  python -I artex_call.py <task_id|-> <tool_name> '<json arguments>'
-        python -I artex_call.py 2 resolve_finding '{"finding_id":1,"status":"remediated","note":"..."}'
-        python -I artex_call.py - list_engagements '{}'
+Usage:  python -I artex_call.py <task_id|-> <tool_name> [arguments]
+        python -I artex_call.py - list_engagements
+        python -I artex_call.py 8 add_task_scope kind=root_domain value=example.com reason="in scope"
+        python -I artex_call.py 2 resolve_finding finding_id=1 status=remediated note="retested"
+        python -I artex_call.py - tools               (list every tool)
+        python -I artex_call.py - help add_task_scope (show a tool's parameters)
+Arguments: key=value pairs (no quoting of braces needed; values that are valid JSON, such as
+numbers, true/false or [..] lists, are passed as JSON), or one JSON object, or @file.json, or
+"-" to read JSON from stdin. Shells that mangle '{}' (PowerShell) are fine with key=value.
 A task_id other than "-" first switches the server's active MCP engagement to it.
 Finds the artex MCP URL and token by itself (any agent): ARTEX_MCP_TOKEN / ARTEX_MCP_URL,
 the clone's .env, or Claude Code's ~/.claude.json. Nothing secret is stored here.
@@ -73,8 +79,39 @@ def artex_endpoint():
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+def parse_args(items):
+    """key=value pairs, one JSON object, @file.json or "-" (JSON on stdin)."""
+    if len(items) == 1:
+        a = items[0].strip()
+        if a in ("", "{}", "{", "}", "''", '""'):
+            return {}
+        if a == "-":
+            return json.loads(sys.stdin.read() or "{}")
+        if a.startswith("@"):
+            with open(a[1:], encoding="utf-8-sig") as f:
+                return json.load(f)
+        if a.startswith("{"):
+            try:
+                return json.loads(a)
+            except json.JSONDecodeError as e:
+                sys.exit("artex: the JSON argument was mangled by the shell (%s). Use key=value "
+                         "pairs instead, e.g.: kind=root_domain value=example.com" % e)
+    out = {}
+    for it in items:
+        if "=" not in it:
+            sys.exit("artex: argument %r is not key=value. Example: kind=root_domain value=example.com" % it)
+        k, v = it.split("=", 1)
+        try:
+            out[k] = json.loads(v)
+        except json.JSONDecodeError:
+            out[k] = v
+    return out
+
+
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
 task, tool = sys.argv[1], sys.argv[2]
-args = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+args = parse_args(sys.argv[3:]) if len(sys.argv) > 3 and tool not in ("tools", "help") else {}
 
 URL, HDR = artex_endpoint()
 HDR.update({"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
@@ -116,6 +153,31 @@ def call(name, arguments):
 rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                    "clientInfo": {"name": "cli", "version": "1"}})
 rpc("notifications/initialized", notify=True)
+if tool in ("tools", "help"):
+    tools = rpc("tools/list", {}).get("tools", [])
+    want = sys.argv[3] if tool == "help" and len(sys.argv) > 3 else None
+    for t in tools:
+        if want and t["name"] != want:
+            continue
+        desc = (t.get("description") or "").strip()
+        print("%s: %s" % (t["name"], desc if want else (desc.splitlines() or [""])[0]))
+        if want:
+            def show(props, req, indent):
+                for k, p in (props or {}).items():
+                    enum = " one of: %s" % ", ".join(map(str, p["enum"])) if p.get("enum") else ""
+                    print("%s%s (%s%s): %s%s" % (indent, k, p.get("type", "?"),
+                                                 ", required" if k in req else "",
+                                                 p.get("description", ""), enum))
+                    item = p.get("items") or {}
+                    if item.get("properties"):
+                        show(item["properties"], set(item.get("required") or []), indent + "    ")
+                    elif p.get("properties"):
+                        show(p["properties"], set(p.get("required") or []), indent + "    ")
+            sch = t.get("inputSchema") or {}
+            show(sch.get("properties"), set(sch.get("required") or []), "  ")
+    if want and not any(t["name"] == want for t in tools):
+        sys.exit("artex: no tool named %r (run: python -I tooling/artex_call.py - tools)" % want)
+    sys.exit(0)
 if task != "-":
     print(call("switch_engagement", {"task_id": int(task)}))
 print(call(tool, args))
