@@ -29,10 +29,30 @@ def main():
         rec[t] = doh(DOMAIN, t)
     for name in ["_dmarc", "_mta-sts", "_smtp._tls", "mta-sts", "autodiscover", "_sip._tls", "_autodiscover._tcp"]:
         rec[f"{name}.{DOMAIN}"] = {t: doh(f"{name}.{DOMAIN}", t) for t in ["TXT", "CNAME", "A", "SRV"]}
-    for sel in ["default", "selector1", "selector2", "google", "k1", "mail", "dkim", "one", "rsa1", "s1", "s2"]:
+    # DKIM selectors cannot be listed, only guessed. Try the mail provider's own selectors (from MX)
+    # plus common ones, and record which were checked: "no DKIM found" only means "none of these".
+    mx = " ".join(rec["MX"].get("answers") or []).lower()
+    provider_selectors = {
+        "protonmail": ["protonmail", "protonmail2", "protonmail3"],
+        "google": ["google"],
+        "outlook.com": ["selector1", "selector2"],
+        "messagingengine": ["fm1", "fm2", "fm3"],
+        "zoho": ["zmail", "zoho"],
+        "mailgun": ["mailo", "k1", "smtp", "mg"],
+        "mimecast": ["mimecast20190104"],
+        "one.com": ["rsa1", "rsa2"],
+        "yandex": ["mail"],
+    }
+    selectors = [sel for key, sels in provider_selectors.items() if key in mx for sel in sels]
+    selectors += ["default", "selector1", "selector2", "google", "k1", "k2", "mail", "dkim", "one", "rsa1",
+                  "s1", "s2", "protonmail", "fm1", "smtp", "mx", "sig1", "everlytickey1", "mandrill"]
+    selectors = list(dict.fromkeys(selectors))
+    rec["dkim_selectors_checked"] = selectors
+    for sel in selectors:
         r = doh(f"{sel}._domainkey.{DOMAIN}", "TXT")
         if r.get("answers"):
             rec[f"dkim:{sel}"] = r
+    rec["dkim_found"] = [k[5:] for k in rec if k.startswith("dkim:")]
     # wildcard check
     rec["wildcard_probe"] = doh(f"nx-{int(time.time())}.{DOMAIN}", "A")
     json.dump(rec, open(os.path.join(OUT, "dns_records.json"), "w"), indent=2)

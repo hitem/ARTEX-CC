@@ -101,7 +101,7 @@ read them before committing. Placeholders that pass the guard: `example.com`, `<
 - Bundled: nmap, nuclei, subfinder, dnsx, ffuf, impacket, bloodhound-python, evil-winrm, john, ldapsearch, smbclient, rpcclient, netcat, socat, python3, curl, wget, ssh, dig. Discover tools dynamically; never assume one is missing because of the Windows PATH.
 - From Git Bash, set `MSYS_NO_PATHCONV=1` before `docker exec`, or container paths like `/tmp/...` get rewritten.
 - Built into the container (on PATH): `egress`, `web_probe <outdir> <host>...`, `subdomain_enum <domain> [outdir]`, `recon_dns <domain> [outdir]`, `nuclei_progress <nuclei.err>`, `tooling-init`. Docs: `{{REPO}}/tooling/README.md`.
-- In this workspace: `tooling/artex_call.py` (call any artex MCP tool from a shell), `tooling/artex_upload_evidence.py` (attach a file to a finding) and `tooling/artex_snapshot.py <task_id> <dir>` (export an engagement: JSON, CSV and the artex report).
+- In this workspace: `tooling/artex_call.py` (call any artex MCP tool from a shell), `tooling/artex_upload_evidence.py` (attach a file to a finding), `tooling/artex_snapshot.py <task_id> <dir>` (export an engagement: JSON, CSV and the artex report) and `tooling/finding_check.py <task_id> [REPORT.md]` (check findings before the report).
 - Windows to WSL/container: for anything with quotes, `$` variables, pipes or several lines, write a small script file and run it (`wsl.exe -- bash /mnt/<drive>/.../script.sh`) instead of nesting quotes; use `docker exec -i` when piping stdin into the container.
 - artex MCP quirk: `capture_command_output` treats every dotted word in the command as a host and rejects out-of-scope ones (e.g. `debug.log`, `system.listMethods`). Split such words (`F=debug; "$F".log`) or save the output with `save_evidence`.
 - Known tool limits: nuclei code (`-code`) and headless templates are inactive (no engines, no chromium); `bloodhound-python` is the legacy collector (BloodHound CE needs the CE collector); john is 1.9.0-jumbo-1; only a small SecLists subset is present (ask before downloading full SecLists or rockyou).
@@ -186,7 +186,8 @@ When asked to test a new target (for example "pentest example.com"):
    A fact is an observation; every weakness that goes in the report must also be a finding
    (`report_finding`, with severity, `asset_ids` and evidence) at the time you confirm it, not
    afterwards. `report_finding` does not need an intent; pass `intent_id` when you work one.
-   Before writing `REPORT.md`, check that `list_findings` contains every issue in it.
+   Before writing `REPORT.md`, check that `list_findings` contains every issue in it, and run
+   `python -I tooling/finding_check.py <task_id> REPORT.md`: fix every FAIL, re-verify every CHECK.
    What a finding must contain (a reader without the chat must be able to verify and fix it):
    - `name`: a short title of the issue (the web page and report show it). `vulnclass`: a
      standard class, e.g. `missing-security-headers`, `email-spoofing`, `info-disclosure`.

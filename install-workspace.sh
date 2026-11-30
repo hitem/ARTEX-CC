@@ -9,7 +9,7 @@
 # Into the workspace (existing files are never overwritten, except scripts with --update):
 #   CLAUDE.md, AGENTS.md     agent rules from workspace/AGENTS.md.template, with a first-run
 #                            checklist: the agent checks the setup and asks you what it needs
-#   tooling/                 host-side helpers (artex_call.py, artex_upload_evidence.py, artex_snapshot.py)
+#   tooling/                 host-side helpers (artex_call.py, artex_upload_evidence.py, artex_snapshot.py, finding_check.py)
 # Outside the repo and the workspace:
 #   ~/.config/artex-cc/config         where the clone and the workspace are
 #   ~/.config/artex-cc/leak-patterns  names that must never be pushed (clients, your name...)
@@ -49,7 +49,7 @@ copy() { # $1=repo-relative source, $2=destination
   cp "$REPO/$1" "$2"; echo "    copy    ${2#"$WS"/}"
 }
 echo "[*] host helpers"
-for f in artex_call.py artex_upload_evidence.py artex_snapshot.py; do copy "tooling/$f" "$WS/tooling/$f"; done
+for f in artex_call.py artex_upload_evidence.py artex_snapshot.py finding_check.py; do copy "tooling/$f" "$WS/tooling/$f"; done
 
 # Escape a value for the replacement side of sed s|...|...|: a Windows path's
 # backslashes (\A, \_, \a ...) would otherwise be eaten.

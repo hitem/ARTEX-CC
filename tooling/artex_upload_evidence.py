@@ -94,9 +94,11 @@ def rpc(method, params=None, notify=False):
     with urllib.request.urlopen(req, timeout=120) as r:
         state["session"] = r.headers.get("Mcp-Session-Id") or state["session"]
         raw = r.read().decode("utf-8", "replace")
+        sse = "text/event-stream" in (r.headers.get("Content-Type") or "")
     if notify or not raw.strip():
         return None
-    if "data:" in raw:
+    # Only a text/event-stream reply is SSE; a JSON reply can contain "data:" in its text.
+    if sse:
         raw = [l[5:].strip() for l in raw.splitlines() if l.startswith("data:")][-1]
     msg = json.loads(raw)
     if "error" in msg:

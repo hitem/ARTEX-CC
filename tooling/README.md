@@ -28,6 +28,7 @@ Run them with `docker exec artex-cc-artex-1 <command>` (Windows Git Bash: prefix
 | `artex_call.py <task\|-> <tool> '<json>'` | host (copied to the workspace) | Call any artex MCP tool from a shell. Reads the URL and bearer from `~/.claude.json` |
 | `artex_upload_evidence.py <task> <finding> <file> [kind]` | host (copied to the workspace) | Upload a local file as evidence on a finding |
 | `artex_snapshot.py <task> <outdir>` | host (copied to the workspace) | Export an engagement for a report folder: JSON, CSV and the artex markdown report |
+| `finding_check.py <task> [REPORT.md]` | host (copied to the workspace) | Check findings before the report: assets, raw evidence, bound traffic, coverage, open intents, known false-positive patterns (DKIM selectors, takeover, CORS `*`, security.txt, header severity). Read-only; exit 1 on FAIL |
 
 ## Target-facing traffic
 
