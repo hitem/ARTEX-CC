@@ -61,9 +61,9 @@ services:
       HOME: /home/runner
       PATH: /opt/runner/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       ARTEX_TARGET_USER_AGENT: ${ARTEX_TARGET_USER_AGENT:-Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36}
-      SSL_CERT_FILE: /home/runner/ca-bundle.pem
-      REQUESTS_CA_BUNDLE: /home/runner/ca-bundle.pem
-      CURL_CA_BUNDLE: /home/runner/ca-bundle.pem
+      SSL_CERT_FILE: /home/runner/ca-bundle.pem  # leakcheck:allow (container path)
+      REQUESTS_CA_BUNDLE: /home/runner/ca-bundle.pem  # leakcheck:allow (container path)
+      CURL_CA_BUNDLE: /home/runner/ca-bundle.pem  # leakcheck:allow (container path)
     cap_drop: [ALL]
     # nmap carries a file capability (cap_net_raw); without NET_RAW in the bounding set the
     # kernel refuses to start it. Raw packets still pass netguard's firewall rules.

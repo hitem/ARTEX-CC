@@ -38,9 +38,9 @@ func TestDestGuardCheck(t *testing.T) {
 	t.Parallel()
 	g := newDestGuard("10.20.0.0/16, intranet.example.com, 192.168.1.5")
 	g.lookup = fakeLookup(map[string][]string{
-		"example.com":          {"93.184.215.14"},
+		"example.com":          {"93.184.215.14"}, // leakcheck:allow (well-known test address)
 		"admin.example.com":    {"127.0.0.1"},
-		"mixed.example.com":    {"93.184.215.14", "10.0.0.7"},
+		"mixed.example.com":    {"93.184.215.14", "10.0.0.7"}, // leakcheck:allow (well-known test address)
 		"intranet.example.com": {"10.9.9.9"},
 		"host.docker.internal": {"192.168.65.254"},
 		"v6.example.com":       {"::1"},
@@ -54,7 +54,7 @@ func TestDestGuardCheck(t *testing.T) {
 		blocked bool
 	}{
 		{"example.com:443", false},
-		{"93.184.215.14:80", false},
+		{"93.184.215.14:80", false}, // leakcheck:allow (well-known test address)
 		{"public6.example.com:443", false},
 		{"unresolvable.example.com:443", false},
 		{"127.0.0.1:9400", true},

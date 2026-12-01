@@ -29,10 +29,10 @@ func TestBlockedIP(t *testing.T) {
 	t.Parallel()
 	g := New("10.20.0.0/16,192.168.1.5")
 	for ip, want := range map[string]bool{
-		"93.184.215.14": false, "2606:4700::6810:84e5": false, "8.8.8.8": false,
+		"93.184.215.14": false, "2606:4700::6810:84e5": false, "8.8.8.8": false, // leakcheck:allow (well-known test addresses)
 		"127.0.0.1": true, "127.9.9.9": true, "::1": true, "0.0.0.0": true, "10.0.0.1": true,
 		"172.19.0.2": true, "192.168.65.254": true, "169.254.169.254": true, "100.64.0.1": true,
-		"fe80::1": true, "fd00::1": true, "::ffff:127.0.0.1": true, "224.0.0.1": true,
+		"fe80::1": true, "fd00::1": true, "::ffff:127.0.0.1": true, "224.0.0.1": true, // leakcheck:allow (well-known test addresses)
 		"10.20.3.4": false, "192.168.1.5": false, "192.168.1.6": true,
 	} {
 		if got := g.BlockedIP(net.ParseIP(ip)); got != want {
