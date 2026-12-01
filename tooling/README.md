@@ -48,6 +48,16 @@ Notes: copy results with `docker exec artex-cc-runner-1 tar -C /tmp/<dir> -cf - 
 jobs use `docker exec -d`. The add-on also turns off the web chat's shell and no longer mounts the
 host's `~/.claude` into artex.
 
+### Scope enforcement and plan usage
+
+- `ARTEX_ENFORCE_SCOPE=1` (default in `docker-compose.runner.yml`): the recording proxy forwards only
+  hosts in the active engagement's approved scope (`403`, `X-Artex-Blocked: out-of-scope`), plus the
+  services in `/app/data/tooling/scope-allow.txt` (written once by `tooling-init`, then edited by hand).
+  An engagement without scope rules allows nothing through the proxy.
+- `POST /api/usage/plan` takes plan usage reports (5-hour and 7-day used percentage and reset time)
+  from command-line clients with the MCP bearer token; the Usage page shows them as bars under
+  "Plan limits". Any client can report, for example a Claude Code status line script.
+
 ## Target-facing traffic
 
 - No tool-identifying User-Agent goes to targets: everything uses `$ARTEX_TARGET_USER_AGENT`

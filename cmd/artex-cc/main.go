@@ -658,6 +658,8 @@ func cmdServe(args []string) {
 			slog.Error("loading mcp token failed", "err", err)
 			os.Exit(1)
 		}
+		// Fork: the CLI status line reports plan usage with this token (api/planusage.go).
+		apiOpts = append(apiOpts, api.WithPlanUsageToken(mcpToken))
 		mcpConfig, err := api.WriteMCPConfig(*dataDir, *listen, mcpToken)
 		if err != nil {
 			slog.Error("writing mcp config failed", "err", err)
@@ -710,6 +712,18 @@ func cmdServe(args []string) {
 		srvOpts = append(srvOpts, mcpserver.WithToolCallHook(runner.ToolCall))
 	}
 	srv = mcpserver.New(reg, srvOpts...)
+	// Fork: the recording proxy forwards only in-scope hosts of the active engagement
+	// (ARTEX_ENFORCE_SCOPE, traffic/scopeguard.go).
+	if t != nil && t.ScopeEnforced() {
+		t.SetScopeCheck(func() int64 { id, _ := srv.ActiveEngagement(); return id },
+			func(ctx context.Context, taskID int64, host string) (bool, string, string, error) {
+				// store.IsInScope returns (ok, reason, matchedRule, err); the guard needs the
+				// matched rule, since an engagement without rules answers ok with no rule.
+				ok, reason, matchedRule, err := s.IsInScope(ctx, taskID, host)
+				return ok, reason, matchedRule, err
+			})
+		slog.Info("recording proxy forwards only hosts in the active engagement's scope")
+	}
 	if t != nil {
 		renewer := tools.NewHostClaimRenewer(func(ctx context.Context, host string, lease time.Duration) ([]int64, error) {
 			_, expID := srv.ActiveEngagement()

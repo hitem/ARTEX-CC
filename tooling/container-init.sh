@@ -72,6 +72,52 @@ install -m 644 /root/.config/nuclei/.nuclei-ignore "$P/nuclei-ignore" 2>/dev/nul
 install -m 644 /root/.config/nuclei/.templates-config.json "$P/nuclei-templates-config.json" 2>/dev/null
 echo "runner-public: $(ls "$P" | tr '\n' ' ')"
 
+echo "== scope allow list ($T/scope-allow.txt)"
+# With ARTEX_ENFORCE_SCOPE=1 the recording proxy forwards only hosts in the active engagement's
+# approved scope, plus these services that are not targets. Written once; edit it by hand.
+[ -f "$T/scope-allow.txt" ] || cat > "$T/scope-allow.txt" <<'EOF'
+# Hosts the recording proxy forwards in every engagement: services, not targets.
+# One host per line, or *.suffix for its subdomains. Lines starting with # are ignored.
+# Egress health checks
+am.i.mullvad.net
+ipinfo.io
+# DNS over HTTPS
+cloudflare-dns.com
+dns.google
+# Passive subdomain sources (subfinder, subdomain_enum)
+crt.sh
+api.certspotter.com
+api.hackertarget.com
+anubisdb.com
+api.sub.md
+api.subdomain.center
+certificatedetails.com
+crt.name
+ctl.shodan.io
+leakix.net
+www.reconeer.com
+scanmalware.com
+api.driftnet.io
+index.commoncrawl.org
+web.archive.org
+app.netlas.io
+rapiddns.io
+www.sitedossier.com
+cavalier.hudsonrock.com
+ip.thc.org
+# nuclei out-of-band interaction servers (interactsh)
+*.oast.pro
+*.oast.live
+*.oast.site
+*.oast.online
+*.oast.fun
+*.oast.me
+# Microsoft 365 tenant lookups (recon_dns)
+login.microsoftonline.com
+EOF
+chmod 644 "$T/scope-allow.txt"
+echo "scope allow list: $(grep -cvE '^\s*(#|$)' "$T/scope-allow.txt") entries"
+
 echo "== egress (config: $T/egress.conf)"
 # After the CA step: egress points every proxy-aware tool at the recording proxy (so all target
 # traffic is recorded) and tells artex which exit to forward to, then verifies it end to end.

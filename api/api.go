@@ -37,6 +37,10 @@ type API struct {
 	cookieSecure *bool
 	authMu       sync.Mutex
 	setupToken   string
+
+	// plan usage reports from CLI clients (planusage.go, fork addition)
+	planToken string
+	planUsage planUsageState
 }
 
 type Option func(*API)
@@ -128,6 +132,7 @@ func (a *API) Handler() http.Handler {
 		a.registerUsageRoutes(mux)
 	}
 	if a.files != nil {
+		a.registerPlanUsageRoutes(mux)
 		a.registerAgentsRoutes(mux)
 		a.registerLLMSettingsRoutes(mux)
 		a.registerInterceptRoutes(mux)

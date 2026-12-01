@@ -6,7 +6,7 @@ import { Badge } from '../components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
-import { getUsage, getUsageTotals } from '../lib/api/usage'
+import { getPlanUsage, getUsage, getUsageTotals, type PlanUsage, type PlanWindow } from '../lib/api/usage'
 import { cn } from '../lib/utils'
 
 const HIGH_COST_USD = 5
@@ -57,10 +57,76 @@ function StatCard({ icon: Icon, title, value, valueClass, children }: { icon: ty
   )
 }
 
+// Fork addition: plan limits reported by the CLI status line (api/planusage.go).
+function resetText(at?: number) {
+  if (!at) return ''
+  const d = new Date(at * 1000)
+  const sameDay = d.toDateString() === new Date().toDateString()
+  return 'resets ' + (sameDay
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))
+}
+
+function PlanBar({ label, w }: { label: string; w?: PlanWindow }) {
+  if (!w) {
+    return (
+      <div className="grid grid-cols-[3rem_1fr_auto] items-center gap-3 text-xs">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="text-muted-foreground">not reported</span>
+        <span />
+      </div>
+    )
+  }
+  const pct = Math.max(0, Math.min(100, w.used_percentage))
+  const tone = pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-amber-500' : 'bg-primary'
+  return (
+    <div className="grid grid-cols-[3rem_1fr_auto] items-center gap-3 text-xs tabular-nums">
+      <span className="font-medium">{label}</span>
+      <div className="h-2 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${label} used`}>
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
+      </div>
+      <span className="text-muted-foreground whitespace-nowrap">
+        {pct.toFixed(0)}% {resetText(w.resets_at)}
+      </span>
+    </div>
+  )
+}
+
+function PlanLimits({ reports }: { reports: PlanUsage[] }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Plan limits</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {reports.length === 0 && (
+          <p className="text-xs text-muted-foreground">
+            No reports yet. The Claude Code status line reports the 5-hour and 7-day usage after the first reply in a session (Pro, Max and Ultra plans).
+          </p>
+        )}
+        {reports.map(r => (
+          <div key={r.source} className="space-y-2">
+            <div className="flex flex-wrap items-baseline gap-x-3 text-xs">
+              <span className="font-mono font-medium">{r.source}</span>
+              {r.model && <span className="text-muted-foreground">{r.model}</span>}
+              <span className="text-muted-foreground">
+                reported {new Date(r.reported_at * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+              </span>
+            </div>
+            <PlanBar label="5h" w={r.five_hour} />
+            <PlanBar label="7 days" w={r.seven_day} />
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
+
 export default function Usage() {
   const [search, setSearch] = useState('')
   const totals = useQuery({ queryKey: ['usage', 'totals'], queryFn: getUsageTotals, refetchInterval: 15_000 })
   const list = useQuery({ queryKey: ['usage', 'list'], queryFn: () => getUsage(), refetchInterval: 15_000 })
+  const plan = useQuery({ queryKey: ['usage', 'plan'], queryFn: getPlanUsage, refetchInterval: 15_000 })
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -81,6 +147,8 @@ export default function Usage() {
   return (
     <div className="space-y-4 p-3 md:p-6">
       <h1 className="text-lg md:text-2xl font-semibold text-foreground">Token Usage</h1>
+
+      <PlanLimits reports={plan.data ?? []} />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
         <StatCard icon={Coins} title="Total cost" value={formatCost(t?.total_cost_usd ?? 0)} valueClass={costClass(t?.total_cost_usd ?? 0)} />

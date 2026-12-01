@@ -46,3 +46,22 @@ export async function getUsage(conv = '') {
 export function getUsageTotals() {
   return request<UsageTotals>('/api/usage/totals')
 }
+
+// Plan usage reported by CLI clients (fork addition, api/planusage.go)
+export interface PlanWindow {
+  used_percentage: number
+  resets_at?: number
+}
+
+export interface PlanUsage {
+  source: string
+  model?: string
+  five_hour?: PlanWindow
+  seven_day?: PlanWindow
+  session_cost_usd?: number
+  reported_at: number
+}
+
+export async function getPlanUsage() {
+  return (await request<PlanUsage[] | null>('/api/usage/plan')) ?? []
+}

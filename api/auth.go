@@ -115,6 +115,10 @@ func (a *API) authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if a.planUsageBearer(r) { // fork: plan-usage reports from the CLI status line
+			next.ServeHTTP(w, r)
+			return
+		}
 		cfg, ok := a.loadAuth()
 		if !ok || !validSession(r, cfg) {
 			writeError(w, http.StatusUnauthorized, "authentication required")

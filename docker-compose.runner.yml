@@ -23,6 +23,9 @@ services:
       ARTEX_BLOCK_PRIVATE_TARGETS: "1"
       # Exceptions for an authorized internal engagement: CIDRs, IPs or host names, comma-separated.
       ARTEX_PRIVATE_TARGETS_ALLOW: ${ARTEX_PRIVATE_TARGETS_ALLOW:-}
+      # The recording proxy forwards only hosts in the active engagement's approved scope, plus
+      # the services in /app/data/tooling/scope-allow.txt (traffic/scopeguard.go).
+      ARTEX_ENFORCE_SCOPE: ${ARTEX_ENFORCE_SCOPE:-1}
       # Tools run in the runner; the web chat's shell inside artex is off.
       ARTEX_CHAT_SHELL: "off"
     # Without the web chat, artex does not need the host's ~/.claude (a hijacked process

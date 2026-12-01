@@ -120,13 +120,21 @@ func (t *Traffic) authorizeAndGuard(res http.ResponseWriter, req *http.Request) 
 		_, _ = res.Write(blockedBody(err))
 		return false, err
 	}
+	if err := t.scope.checkHost(req.Context(), target); err != nil {
+		slog.Warn("recording proxy refused an out-of-scope target", "target", target, "err", err)
+		res.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		res.Header().Set("X-Artex-Blocked", "out-of-scope")
+		res.WriteHeader(http.StatusForbidden)
+		_, _ = res.Write(outOfScopeBody(err))
+		return false, err
+	}
 	return true, nil
 }
 
 // guardFlow refuses a request inside an intercepted tunnel whose URL names another,
 // non-public host. It reports whether the flow was answered.
 func (t *Traffic) guardFlow(f *mproxy.Flow) bool {
-	if t == nil || t.dest == nil || f.Request == nil || f.Request.URL == nil || f.Request.Method == http.MethodConnect {
+	if t == nil || (t.dest == nil && t.scope == nil) || f.Request == nil || f.Request.URL == nil || f.Request.Method == http.MethodConnect {
 		return false
 	}
 	ctx := context.Background()
@@ -139,6 +147,15 @@ func (t *Traffic) guardFlow(f *mproxy.Flow) bool {
 			StatusCode: http.StatusForbidden,
 			Header:     http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "X-Artex-Blocked": {"private-destination"}},
 			Body:       blockedBody(err),
+		}
+		return true
+	}
+	if err := t.scope.checkHost(ctx, f.Request.URL.Host); err != nil {
+		slog.Warn("recording proxy refused an out-of-scope target", "target", f.Request.URL.Host, "err", err)
+		f.Response = &mproxy.Response{
+			StatusCode: http.StatusForbidden,
+			Header:     http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "X-Artex-Blocked": {"out-of-scope"}},
+			Body:       outOfScopeBody(err),
 		}
 		return true
 	}
