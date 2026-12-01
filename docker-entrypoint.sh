@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 
-PG_DSN="${ARTEX_PG:?ARTEX_PG must be set}"
+: "${ARTEX_PG:?ARTEX_PG must be set}"
+# artex reads ARTEX_PG from its environment. The DSN holds the database password, and as a
+# command-line argument it would show in every process list (fork; tooling/leaktest.py).
 
 # First-run initialization: create an engagement if none exists. Its output
 # describes a host stdio setup; the banner serve prints covers Docker.
@@ -12,7 +14,6 @@ if [ ! -f /app/data/.artex.json ]; then
     i=0
     while [ "$i" -lt 30 ]; do
         if /app/artex-cc init \
-            --pg "$PG_DSN" \
             --data /app/data \
             --goal "${ARTEX_GOAL:-Pentest engagement}" >/dev/null 2>&1; then
             break
@@ -41,7 +42,6 @@ fi
 
 exec /app/artex-cc serve \
     --listen :9400 \
-    --pg "$PG_DSN" \
     --data /app/data \
     --proxy "${ARTEX_PROXY:-0.0.0.0:8788}" \
     --web \

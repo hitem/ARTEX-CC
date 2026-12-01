@@ -151,6 +151,8 @@ if [ "${NO_BUILD:-0}" != "1" ]; then
     sleep 5
   done
   docker exec artex-cc-artex-1 tail -6 /app/data/tooling/init.log || true
+  echo "[*] leak test: secrets only where they belong (values never shown)"
+  python3 -I tooling/leaktest.py || echo "[!] leaktest found a secret where it does not belong (FAIL lines above); ask Claude to look at it"
 fi
 
 if [ "${PUSH:-0}" = "1" ]; then

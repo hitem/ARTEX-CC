@@ -49,7 +49,7 @@ for f in $(git diff --name-only "$BASE" "$T" | grep -E '(^|/)(Dockerfile[^/]*|do
   added "$f" | grep -nE '(curl|wget)[^|]*\|[[:space:]]*(ba|z)?sh|ADD[[:space:]]+https?://|chmod[[:space:]]+[0-7]*[4-7][0-7]{3}|chmod[[:space:]]+[ug]\+s|--privileged|nc[[:space:]]+-e|/dev/tcp/' \
     | while IFS= read -r l; do alarm "\`$f\`: download piped into a shell, setuid or reverse-shell pattern: \`${l#*:}\`"; done
 done
-GUARDS='^(tooling/(leakcheck\.py|update_artex\.sh|upstream_review\.sh)|install-workspace\.sh|workspace/AGENTS\.md\.template)$'
+GUARDS='^(tooling/(leakcheck\.py|leaktest\.py|update_artex\.sh|upstream_review\.sh)|install-workspace\.sh|workspace/AGENTS\.md\.template)$'
 git diff --name-only "$BASE" "$T" | grep -E "$GUARDS" | while IFS= read -r f; do
   alarm "\`$f\` is one of this fork's own guard/install files and upstream changed it"
 done

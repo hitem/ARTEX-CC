@@ -58,6 +58,14 @@ host's `~/.claude` into artex.
   from command-line clients with the MCP bearer token; the Usage page shows them as bars under
   "Plan limits". Any client can report, for example a Claude Code status line script.
 
+### Leak test
+
+`python3 -I tooling/leaktest.py` checks that secrets (MCP token, database password, recording-proxy login,
+dashboard signing key, WireGuard keys) appear only where they belong: not in the fork's tree or history,
+the workspace, the runner or netguard, process arguments, container logs, recorded traffic or evidence
+(FAIL), and reports agent transcripts on the host that contain one (WARN). It reads the secrets itself and
+never prints them. The pre-push hook runs `--fork`; `update_artex.sh` runs it all after a rebuild.
+
 ## Target-facing traffic
 
 - No tool-identifying User-Agent goes to targets: everything uses `$ARTEX_TARGET_USER_AGENT`
