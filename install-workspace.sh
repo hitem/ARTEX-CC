@@ -105,6 +105,10 @@ if [ -f "$REPO/.env" ] && ! grep -q '^POSTGRES_PASSWORD=' "$REPO/.env"; then
   echo "[!] the database still uses the default password: see 'Database password on an existing"
   echo "    install' in INSTALL-FORK.md (or ask the agent to change it)"
 fi
+if [ -f "$REPO/.env" ] && ! grep -q '^ARTEX_CREDENTIAL_KEY=' "$REPO/.env"; then
+  echo "[!] saved credentials are not encrypted: see 'Credential encryption on an existing"
+  echo "    install' in INSTALL-FORK.md (or ask the agent to turn it on)"
+fi
 
 # Web dashboard login: while no password is set, web-info prints a "First login" link
 # with the one-time setup token filled in. Open it in the browser and choose a password.

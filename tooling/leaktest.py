@@ -7,7 +7,7 @@ Never prints a secret: only where one was found and how often. Run in the clone 
     python3 -I tooling/leaktest.py --fork     only the fork repository (used before a push)
 
 Secrets checked (values of 16+ characters):
-  ARTEX_MCP_TOKEN and POSTGRES_PASSWORD (the clone's .env), the recording-proxy login
+  ARTEX_MCP_TOKEN, POSTGRES_PASSWORD and ARTEX_CREDENTIAL_KEY (the clone's .env), the recording-proxy login
   (/app/data/proxy-auth, also as the base64 a Proxy-Authorization header carries), the web
   dashboard's signing key (/app/data/auth.json) and WireGuard private keys of the VPN exits
   (~/docker/vpn, <workspace>/egress) when present.
@@ -118,7 +118,7 @@ def container_up(name):
 
 def load_secrets(fork_only):
     env = read_env(os.path.join(CLONE, ".env"))
-    s = {k: env[k] for k in ("ARTEX_MCP_TOKEN", "POSTGRES_PASSWORD") if len(env.get(k, "")) >= 16}
+    s = {k: env[k] for k in ("ARTEX_MCP_TOKEN", "POSTGRES_PASSWORD", "ARTEX_CREDENTIAL_KEY") if len(env.get(k, "")) >= 16}
     if not fork_only and container_up(ARTEX):
         auth = run(["docker", "exec", ARTEX, "cat", "/app/data/proxy-auth"]).stdout.decode().strip()
         if ":" in auth and len(auth.split(":", 1)[1]) >= 16:

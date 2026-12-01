@@ -20,9 +20,11 @@ git clone https://github.com/hitem/ARTEX-CC.git
 cd ARTEX-CC
 
 # 2. Secrets in .env: a pinned MCP token (restarts and rebuilds never break the agent's
-#    connection) and a random database password instead of the default "ccartex"
+#    connection), a random database password instead of the default "ccartex" and a key
+#    that encrypts saved engagement credentials
 { echo "ARTEX_MCP_TOKEN=$(openssl rand -hex 32)"
-  echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"; } > .env && chmod 600 .env
+  echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+  echo "ARTEX_CREDENTIAL_KEY=$(openssl rand -hex 32)"; } > .env && chmod 600 .env
 
 # 3. Build and start (tool data such as nuclei templates and wordlists sets itself up)
 docker compose up -d --build
@@ -102,4 +104,21 @@ docker compose up -d      # recreates both containers with the new setting; volu
 
 The password lives in the database volume, not in a `pg_dump` backup. When you restore a dump
 onto a new install, keep that install's `POSTGRES_PASSWORD` in `.env` (copy only
-`ARTEX_MCP_TOKEN` from the old `.env`), or run the `ALTER USER` above with the old value.
+`ARTEX_MCP_TOKEN` and `ARTEX_CREDENTIAL_KEY` from the old `.env`), or run the `ALTER USER`
+above with the old value.
+
+## Credential encryption on an existing install
+
+`ARTEX_CREDENTIAL_KEY` (64 hex characters) encrypts the credentials saved with
+`save_task_credential`; without it they are stored in plain text and artex logs a warning.
+Turn it on before any credentials are saved, so nothing older stays unencrypted
+(`docker exec artex-cc-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select count(*) from task_credentials"'`
+should print `0`):
+
+```sh
+echo "ARTEX_CREDENTIAL_KEY=$(openssl rand -hex 32)" >> .env && chmod 600 .env
+docker compose up -d
+```
+
+Keep the key with `.env`: a database backup restored without it cannot decrypt the saved
+credentials, and a new key does not help.

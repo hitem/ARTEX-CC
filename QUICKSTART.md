@@ -15,7 +15,8 @@ Change the first line to the Windows folder you want as your workspace, then pas
 WS='<drive>:\path\to\artex-workspace'
 mkdir -p ~/docker && cd ~/docker && git clone https://github.com/hitem/ARTEX-CC.git && cd ARTEX-CC
 { echo "ARTEX_MCP_TOKEN=$(openssl rand -hex 32)"
-  echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"; } > .env && chmod 600 .env
+  echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+  echo "ARTEX_CREDENTIAL_KEY=$(openssl rand -hex 32)"; } > .env && chmod 600 .env
 docker compose up -d --build
 until docker exec artex-cc-artex-1 artex-cc web-info --data /app/data 2>/dev/null | grep -qE 'First login|Log in: +with'; do sleep 3; done
 bash install-workspace.sh "$WS"
