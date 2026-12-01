@@ -101,7 +101,7 @@ function PlanLimits({ reports }: { reports: PlanUsage[] }) {
       <CardContent className="space-y-4">
         {reports.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            No reports yet. The Claude Code status line reports the 5-hour and 7-day usage after the first reply in a session (Pro, Max and Ultra plans).
+            No reports yet. The Claude Code status line reports Claude's and Codex's 5-hour and 7-day usage; a scheduled task reports Codex and Copilot.
           </p>
         )}
         {reports.map(r => (
@@ -109,12 +109,14 @@ function PlanLimits({ reports }: { reports: PlanUsage[] }) {
             <div className="flex flex-wrap items-baseline gap-x-3 text-xs">
               <span className="font-mono font-medium">{r.source}</span>
               {r.model && <span className="text-muted-foreground">{r.model}</span>}
+              {r.detail && <span className="text-muted-foreground">{r.detail}</span>}
               <span className="text-muted-foreground">
                 reported {new Date(r.reported_at * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
               </span>
             </div>
-            <PlanBar label="5h" w={r.five_hour} />
-            <PlanBar label="7 days" w={r.seven_day} />
+            {(r.five_hour || !r.month) && <PlanBar label="5h" w={r.five_hour} />}
+            {(r.seven_day || !r.month) && <PlanBar label="7 days" w={r.seven_day} />}
+            {r.month && <PlanBar label="Month" w={r.month} />}
           </div>
         ))}
       </CardContent>

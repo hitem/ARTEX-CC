@@ -32,7 +32,7 @@ func TestPlanUsageBearerOnlyForReports(t *testing.T) {
 	t.Parallel()
 	a := planAPI(t)
 	h := a.Handler()
-	good := `{"source":"claude-cli","model":"Opus 5.5","five_hour":{"used_percentage":42.5,"resets_at":1800000000},"seven_day":{"used_percentage":18}}`
+	good := `{"source":"claude-cli","model":"Opus 5.5","five_hour":{"used_percentage":42.5,"resets_at":1800000000},"seven_day":{"used_percentage":18},"month":{"used_percentage":30},"detail":"210 of 300 left"}`
 
 	if code, _ := planDo(t, h, http.MethodPost, good, ""); code != http.StatusUnauthorized {
 		t.Fatalf("report without token: %d, want 401", code)
@@ -62,7 +62,8 @@ func TestPlanUsageBearerOnlyForReports(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 1 {
 		t.Fatalf("GET: %v %s", err, rec.Body.String())
 	}
-	if got[0].Source != "claude-cli" || got[0].FiveHour == nil || got[0].FiveHour.UsedPercentage != 42.5 || got[0].ReportedAt == 0 {
+	if got[0].Source != "claude-cli" || got[0].FiveHour == nil || got[0].FiveHour.UsedPercentage != 42.5 || got[0].ReportedAt == 0 ||
+		got[0].Month == nil || got[0].Month.UsedPercentage != 30 || got[0].Detail == "" {
 		t.Fatalf("stored report: %+v", got[0])
 	}
 }
@@ -76,6 +77,9 @@ func TestPlanUsageValidation(t *testing.T) {
 		`{"source":"x","five_hour":{"used_percentage":101}}`,
 		`{"source":"x","seven_day":{"used_percentage":-1}}`,
 		`{"source":"x","session_cost_usd":-5}`,
+		`{"source":"x","month":{"used_percentage":120}}`,
+		`{"source":"x","detail":"` + strings.Repeat("d", 81) + `"}`,
+		`{"source":"x","detail":"line\nbreak"}`,
 		`{"source":"x","model":"` + strings.Repeat("m", 65) + `"}`,
 		`{"source":"x","pad":"` + strings.Repeat("a", 5000) + `"}`,
 	} {

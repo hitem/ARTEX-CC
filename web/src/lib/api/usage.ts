@@ -58,6 +58,8 @@ export interface PlanUsage {
   model?: string
   five_hour?: PlanWindow
   seven_day?: PlanWindow
+  month?: PlanWindow
+  detail?: string
   session_cost_usd?: number
   reported_at: number
 }
