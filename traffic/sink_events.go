@@ -28,6 +28,9 @@ func (s *sink) Requestheaders(f *mproxy.Flow) {
 	if f.Request.URL == nil {
 		return
 	}
+	if s.t.guardFlow(f) { // destguard.go
+		return
+	}
 	if f.Request.Method == http.MethodConnect && (f.ConnContext == nil || f.ConnContext.Intercept) {
 		return
 	}

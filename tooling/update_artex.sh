@@ -106,7 +106,8 @@ git archive --format=tar HEAD web | docker run --rm -i node:22-alpine \
 
 if [ "${NO_BUILD:-0}" != "1" ]; then
   # [n]uclei etc. so the pattern does not match this sh -c command line itself
-  running=$(docker exec artex-cc-artex-1 sh -c 'pgrep -l -f "[n]uclei |[n]map |[f]fuf |[s]ubfinder |[d]nsx "' 2>/dev/null || true)
+  running=$(for c in artex-cc-artex-1 artex-cc-runner-1; do
+    docker exec "$c" sh -c 'pgrep -l -f "[n]uclei |[n]map |[f]fuf |[s]ubfinder |[d]nsx "' 2>/dev/null; done || true)
   if [ -n "$running" ] && [ "${FORCE:-0}" != "1" ]; then
     echo "[!] scans are running in the container and a rebuild would kill them:"
     echo "$running"
@@ -140,6 +141,10 @@ if [ "${NO_BUILD:-0}" != "1" ]; then
   echo "[*] rebuilding and recreating the artex container"
   docker compose build artex
   docker compose up -d artex
+  # runner sandbox (docker-compose.runner.yml via COMPOSE_FILE): same image, so recreate it too
+  if docker compose config --services 2>/dev/null | grep -qx runner; then
+    docker compose build netguard && docker compose up -d netguard runner
+  fi
   echo "[*] waiting for the tool data setup (log: /app/data/tooling/init.log)"
   for _ in $(seq 120); do
     docker exec artex-cc-artex-1 grep -q '^== done' /app/data/tooling/init.log 2>/dev/null && break

@@ -1,0 +1,98 @@
+# Runner sandbox (fork addition): all scanning tools run in `runner`, not in the artex container.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.runner.yml up -d
+#   (or COMPOSE_FILE=docker-compose.yml:docker-compose.runner.yml in .env)
+#
+# runner:   same image as artex, but an unprivileged user, no capabilities, read-only root
+#           filesystem, HOME and /tmp in memory (noexec), and none of artex's data: no database,
+#           no tokens, no engagement data. It sees only the tool data (templates, wordlists,
+#           read-only) and the proxy login + public CA (/opt/runner-public, from tooling-init).
+# netguard: owns the runner's network. Out: the recording proxy (artex:8788) and the public
+#           internet. Refused: loopback of other containers, private ranges (Docker host, WSL,
+#           VPN exits, postgres, LAN), IPv6. So a target that resolves to 127.0.0.1 or a
+#           private address reaches nothing, and a hijacked tool finds nothing to steal.
+#
+# Run tools with:  docker exec artex-cc-runner-1 <tool> ...
+# The exit is still chosen in the artex container: docker exec artex-cc-artex-1 egress pick
+
+services:
+  artex:
+    environment:
+      # The recording proxy and the enrich probes refuse loopback/private/reserved destinations
+      # (privnet, traffic/destguard.go).
+      ARTEX_BLOCK_PRIVATE_TARGETS: "1"
+      # Exceptions for an authorized internal engagement: CIDRs, IPs or host names, comma-separated.
+      ARTEX_PRIVATE_TARGETS_ALLOW: ${ARTEX_PRIVATE_TARGETS_ALLOW:-}
+      # Tools run in the runner; the web chat's shell inside artex is off.
+      ARTEX_CHAT_SHELL: "off"
+    # Without the web chat, artex does not need the host's ~/.claude (a hijacked process
+    # in artex could otherwise read or change Claude Code's login and settings).
+    volumes: !override
+      - data:/app/data
+
+  netguard:
+    build:
+      context: ./tooling/runner
+      dockerfile: Dockerfile.netguard
+    image: artex-cc-netguard:local
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    read_only: true
+    tmpfs: [/run]
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: 1
+    healthcheck:
+      test: ["CMD", "test", "-f", "/run/netguard.ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  runner:
+    image: artex-cc:local
+    network_mode: "service:netguard"
+    depends_on:
+      netguard:
+        condition: service_healthy
+    user: "10002:10002"
+    init: true
+    entrypoint: ["/opt/runner/runner-init.sh"]
+    environment:
+      HOME: /home/runner
+      PATH: /opt/runner/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      ARTEX_TARGET_USER_AGENT: ${ARTEX_TARGET_USER_AGENT:-Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36}
+      SSL_CERT_FILE: /home/runner/ca-bundle.pem
+      REQUESTS_CA_BUNDLE: /home/runner/ca-bundle.pem
+      CURL_CA_BUNDLE: /home/runner/ca-bundle.pem
+    cap_drop: [ALL]
+    # nmap carries a file capability (cap_net_raw); without NET_RAW in the bounding set the
+    # kernel refuses to start it. Raw packets still pass netguard's firewall rules.
+    cap_add: [NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,noexec,nosuid,nodev,mode=1777
+      - /home/runner:size=512m,noexec,nosuid,nodev,uid=10002,gid=10002,mode=700
+    pids_limit: 512
+    mem_limit: 4g
+    volumes:
+      - type: bind
+        source: ./tooling/runner
+        target: /opt/runner
+        read_only: true
+      - type: volume
+        source: data
+        target: /app/data/tooling
+        read_only: true
+        volume: {subpath: tooling, nocopy: true}
+      - type: volume
+        source: data
+        target: /usr/share/seclists
+        read_only: true
+        volume: {subpath: tooling/seclists, nocopy: true}
+      - type: volume
+        source: data
+        target: /opt/runner-public
+        read_only: true
+        volume: {subpath: runner-public, nocopy: true}
+    restart: unless-stopped

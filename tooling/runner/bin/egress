@@ -1,0 +1,12 @@
+#!/bin/sh
+# egress in the runner container: the exit is chosen and checked in the artex container
+# (it owns the recording proxy); here only `env` and `show` exist.
+H="${HOME:-/home/runner}"
+case "${1:-show}" in
+  env)  cat "$H/egress.env" ;;
+  show) echo "runner: proxy-aware tools -> artex recording proxy (artex:8788) -> exit set in artex"
+        echo "check or change the exit: docker exec artex-cc-artex-1 egress show | egress pick" ;;
+  help|-h|--help) echo "egress (runner): 'egress env' (eval \"\$(egress env)\" for Python etc.), 'egress show'."
+        echo "pick/use/test/off/conf run in the artex container: docker exec artex-cc-artex-1 egress <cmd>" ;;
+  *)    echo "egress $1: run it in the artex container: docker exec artex-cc-artex-1 egress $*" >&2; exit 2 ;;
+esac

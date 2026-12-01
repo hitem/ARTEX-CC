@@ -308,6 +308,8 @@ type Traffic struct {
 	// proxyAuth holds the credentials clients other than loopback must send in
 	// Proxy-Authorization. Nil refuses every non-loopback client.
 	proxyAuth atomic.Pointer[url.Userinfo]
+	// dest refuses loopback/private destinations (destguard.go); nil = off.
+	dest *destGuard
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]
@@ -439,7 +441,8 @@ func Open(dir, addr string) (*Traffic, error) {
 	// every captured request — intercepted AND transparently tunneled — is
 	// forwarded through it instead, so no host leaks the real source IP.
 	p.SetUpstreamProxy(func(*http.Request) (*url.URL, error) { return t.upstream.Load(), nil })
-	p.SetAuthProxy(t.authorizeClient)
+	t.dest = newDestGuardFromEnv(os.Getenv)
+	p.SetAuthProxy(t.authorizeAndGuard) // proxy login, then the destination guard
 	// Fail-open: MITM every host by default, EXCEPT ones a prior request proved we
 	// can't intercept without breaking (see maybePassthrough). Those are tunneled
 	// transparently so the request still reaches the target instead of being killed.

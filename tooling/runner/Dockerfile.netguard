@@ -1,0 +1,6 @@
+# netguard: tiny firewall container in front of the runner (fork addition).
+FROM alpine:3.21
+RUN apk add --no-cache iptables ip6tables iproute2
+COPY netguard.sh /usr/local/bin/netguard.sh
+RUN chmod 755 /usr/local/bin/netguard.sh
+ENTRYPOINT ["/usr/local/bin/netguard.sh"]

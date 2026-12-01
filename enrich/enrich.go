@@ -14,7 +14,12 @@ import (
 	"unicode"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/egress"
+	"github.com/SREsAreHumanToo/ARTEX-CC/privnet"
 )
+
+// privateGuard refuses probes to our own side (loopback, private, Docker/WSL) when
+// ARTEX_BLOCK_PRIVATE_TARGETS is on (fork addition, see privnet). Nil = off.
+var privateGuard = privnet.FromEnv(os.Getenv)
 
 // DefaultTargetUserAgent is a mainstream desktop browser User-Agent. Probes
 // sent to targets carry no tool-identifying string.
@@ -193,6 +198,7 @@ func probeHTTP(ctx context.Context, host string, port int, scheme, parent string
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 		DialContext: (&net.Dialer{
 			Timeout: 5 * time.Second,
+			Control: privateGuard.Control,
 		}).DialContext,
 		TLSHandshakeTimeout: 5 * time.Second,
 	}
@@ -272,7 +278,7 @@ func probeTLS(ctx context.Context, host string, port int, parent string, r *Resu
 			InsecureSkipVerify: true,
 			ServerName:         host,
 		},
-		NetDialer: &net.Dialer{Timeout: 5 * time.Second},
+		NetDialer: &net.Dialer{Timeout: 5 * time.Second, Control: privateGuard.Control},
 	}
 
 	conn, err := dialer.DialContext(ctx, "tcp", fmt.Sprintf("%s:%d", host, port))

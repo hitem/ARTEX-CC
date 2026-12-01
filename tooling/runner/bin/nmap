@@ -1,0 +1,4 @@
+#!/bin/sh
+# nmap in the runner: no raw-socket privileges here, so always connect scans (-sT) without
+# OS detection. The image sets NMAP_PRIVILEGED=1 for the artex container; override it.
+exec /usr/bin/nmap --unprivileged "$@"

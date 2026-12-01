@@ -30,6 +30,24 @@ Run them with `docker exec artex-cc-artex-1 <command>` (Windows Git Bash: prefix
 | `artex_snapshot.py <task> <outdir>` | host (copied to the workspace) | Export an engagement for a report folder: JSON, CSV and the artex markdown report |
 | `finding_check.py <task> [REPORT.md]` | host (copied to the workspace) | Check findings before the report: assets, raw evidence, bound traffic, coverage, open intents, known false-positive patterns (DKIM selectors, takeover, CORS `*`, security.txt, header severity). Read-only; exit 1 on FAIL |
 
+## Runner sandbox (tools never run inside artex)
+
+Agents can be steered by target content: a subdomain that resolves to `127.0.0.1` can make
+ARTEX scan itself, and a page can talk an agent into running a script. So tools run in their own
+container, `docker-compose.runner.yml` (enable with
+`COMPOSE_FILE=docker-compose.yml:docker-compose.runner.yml` in `.env`):
+
+| Container | Role |
+|---|---|
+| `runner` | Every tool: `docker exec artex-cc-runner-1 <tool>`. Unprivileged user, read-only system, `HOME` and `/tmp` in memory and not executable, no artex data, database or tokens. Sees only the tool data (read-only) and `/app/data/runner-public` (proxy login, public CA, nuclei settings; written by `tooling-init`). |
+| `netguard` | Owns the runner's network: allows the recording proxy (`artex:8788`) and the public internet; refuses loopback, private, link-local, CGNAT, reserved ranges and IPv6. |
+| `artex` | Web, MCP, recording proxy, `egress pick` (choose the exit here). With `ARTEX_BLOCK_PRIVATE_TARGETS=1` the recording proxy answers private destinations (also names resolving to them) with `403` and `X-Artex-Blocked: private-destination`, and the `enrich_*` probes refuse them at connection time (`privnet`). Exceptions for an authorized internal engagement: `ARTEX_PRIVATE_TARGETS_ALLOW` (CIDRs, IPs, host names). |
+
+Notes: copy results with `docker exec artex-cc-runner-1 tar -C /tmp/<dir> -cf - . | tar -xf - -C <dest>`
+(`docker cp` cannot read the in-memory `/tmp`); nmap runs unprivileged (connect scans); background
+jobs use `docker exec -d`. The add-on also turns off the web chat's shell and no longer mounts the
+host's `~/.claude` into artex.
+
 ## Target-facing traffic
 
 - No tool-identifying User-Agent goes to targets: everything uses `$ARTEX_TARGET_USER_AGENT`

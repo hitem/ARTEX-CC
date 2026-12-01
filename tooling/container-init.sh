@@ -59,6 +59,19 @@ else
   echo "[!] $CA not found yet; rerun tooling-init later"
 fi
 
+echo "== runner sandbox data (/app/data/runner-public, read-only in the runner container)"
+# The runner (docker-compose.runner.yml) runs tools as uid 10002 without access to /app/data.
+# It gets only: the public CA certificate (never the key), the recording-proxy login, and
+# nuclei's template settings. Templates and wordlists are public data: make them readable.
+P=/app/data/runner-public
+mkdir -p "$P" && chmod 755 "$P"
+chmod -R a+rX "$T/nuclei-templates" "$T/seclists" 2>/dev/null
+[ -f "$CA" ] && install -m 644 "$CA" "$P/ca.pem"
+[ -f /app/data/proxy-auth ] && install -m 400 -o 10002 -g 10002 /app/data/proxy-auth "$P/proxy-auth"
+install -m 644 /root/.config/nuclei/.nuclei-ignore "$P/nuclei-ignore" 2>/dev/null
+install -m 644 /root/.config/nuclei/.templates-config.json "$P/nuclei-templates-config.json" 2>/dev/null
+echo "runner-public: $(ls "$P" | tr '\n' ' ')"
+
 echo "== egress (config: $T/egress.conf)"
 # After the CA step: egress points every proxy-aware tool at the recording proxy (so all target
 # traffic is recorded) and tells artex which exit to forward to, then verifies it end to end.
