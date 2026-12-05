@@ -30,11 +30,18 @@ func (s *Server) noteIdentity(ctx context.Context) {
 
 // ReleaseOnSessionEnd wraps the MCP HTTP transport so that a client's DELETE
 // of its session, the protocol's explicit end, releases that session's
-// intent claims once the transport has ended it. A session that only goes
-// idle or drops its connection keeps its claims until their lease lapses.
+// intent claims once the transport has ended it, and later requests with
+// that session ID get 404. A session that only goes idle or drops its
+// connection keeps its claims until their lease lapses.
 func (s *Server) ReleaseOnSessionEnd(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get(server.HeaderKeySessionID)
+		// mcp-go's default session ID manager does not track sessions, so
+		// it keeps serving an ID after a DELETE ended it.
+		if id != "" && s.sessions.hasEnded(id) {
+			http.Error(w, "Session terminated", http.StatusNotFound)
+			return
+		}
 		var sess *Session
 		if r.Method == http.MethodDelete && id != "" {
 			sess = s.sessions.Get(id)
@@ -47,6 +54,7 @@ func (s *Server) ReleaseOnSessionEnd(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		if rec.status == http.StatusOK && s.sessions.Get(id) == nil {
+			s.sessions.markEnded(id)
 			s.releaseEndedSession(id, names)
 		}
 	})

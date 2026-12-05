@@ -97,11 +97,12 @@ type SessionInfo struct {
 type SessionManager struct {
 	mu       sync.RWMutex
 	sessions map[string]*Session
+	ended    map[string]bool
 }
 
 // NewSessionManager returns an initialized SessionManager.
 func NewSessionManager() *SessionManager {
-	return &SessionManager{sessions: make(map[string]*Session)}
+	return &SessionManager{sessions: make(map[string]*Session), ended: make(map[string]bool)}
 }
 
 // Create allocates a new session with a random ID.
@@ -142,6 +143,18 @@ func (m *SessionManager) Remove(id string) bool {
 	delete(m.sessions, id)
 	m.mu.Unlock()
 	return ok
+}
+
+func (m *SessionManager) markEnded(id string) {
+	m.mu.Lock()
+	m.ended[id] = true
+	m.mu.Unlock()
+}
+
+func (m *SessionManager) hasEnded(id string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.ended[id]
 }
 
 // List returns a snapshot of all active sessions.

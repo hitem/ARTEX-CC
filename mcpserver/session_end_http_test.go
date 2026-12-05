@@ -80,6 +80,51 @@ func TestSessionDeleteReleasesItsClaims(t *testing.T) {
 	}
 }
 
+func TestDeletedSessionIsRejected(t *testing.T) {
+	t.Parallel()
+	st := newIntentStore(10, 11)
+	url, _ := startReleasingServer(t, st, t.TempDir())
+	a, b := legacyInit(t, url, nil), legacyInit(t, url, nil)
+	if out, isErr := legacyTool(t, url, a, nil, "start_intent", map[string]any{"node_id": 10}); isErr {
+		t.Fatalf("claim: %s", out)
+	}
+	if code := deleteSession(t, url, a, nil); code != http.StatusOK {
+		t.Fatalf("DELETE: HTTP %d", code)
+	}
+
+	for _, method := range []string{"tools/list", "tools/call"} {
+		resp := postLegacy(t, url, a, nil, method, map[string]any{"name": "start_intent", "arguments": map[string]any{"node_id": 11}})
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s with the ended session: HTTP %d, want 404", method, resp.StatusCode)
+		}
+	}
+	if got := st.owner(11); got != "" {
+		t.Errorf("the ended session claimed intent 11 as %q", got)
+	}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Mcp-Session-Id", a)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET with the ended session: HTTP %d, want 404", resp.StatusCode)
+	}
+	if code := deleteSession(t, url, a, nil); code != http.StatusNotFound {
+		t.Errorf("second DELETE: HTTP %d, want 404", code)
+	}
+
+	if out, isErr := legacyTool(t, url, b, nil, "start_intent", map[string]any{"node_id": 11}); isErr {
+		t.Errorf("another session after the DELETE: %s", out)
+	}
+}
+
 func TestRefusedSessionDeleteKeepsClaims(t *testing.T) {
 	t.Parallel()
 	st := newIntentStore(10)
@@ -93,6 +138,9 @@ func TestRefusedSessionDeleteKeepsClaims(t *testing.T) {
 	}
 	if got := st.releasedHolders(); len(got) != 0 || !claimLive(st, 10) {
 		t.Errorf("a refused DELETE released %v", got)
+	}
+	if out, isErr := legacyTool(t, url, sid, nil, "start_intent", map[string]any{"node_id": 10}); isErr {
+		t.Errorf("the session after a refused DELETE: %s", out)
 	}
 }
 
