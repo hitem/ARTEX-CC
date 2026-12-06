@@ -319,12 +319,35 @@ func (a *API) handleActivityIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := a.store.LogActivity(r.Context(), exp, tools.ActivityEntry{
 		Worker: in.Worker, Kind: in.Kind, Tool: in.Tool, IsError: in.IsError,
-		Summary: clip(in.Summary, 500), Detail: clip(in.Detail, 8000)})
+		Summary: clip(redactTokens(in.Summary), 500), Detail: clip(redactTokens(in.Detail), 8000)})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int64{"id": id})
+}
+
+// tokenRE matches sign-in tokens and keys that must never land in the activity log, whoever sent
+// the entry: Anthropic, OpenAI-style, GitHub and artex run tokens, JWTs, bearer values and URL
+// passwords.
+var tokenRE = []struct {
+	re  *regexp.Regexp
+	rep string
+}{
+	{regexp.MustCompile(`sk-ant-[a-z]{2,8}[0-9]{0,3}-[A-Za-z0-9_-]{8,}`), "sk-ant-***"},
+	{regexp.MustCompile(`\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{24,}`), "sk-***"},
+	{regexp.MustCompile(`\b(gh[opusr]_|github_pat_)[A-Za-z0-9_]{20,}`), "${1}***"},
+	{regexp.MustCompile(`\bartexrun_[A-Za-z0-9_-]{8,}`), "artexrun_***"},
+	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`), "***jwt***"},
+	{regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`), "${1}***"},
+	{regexp.MustCompile(`(//)[^/\s:@]+:[^/\s@]+@`), "${1}***@"},
+}
+
+func redactTokens(s string) string {
+	for _, t := range tokenRE {
+		s = t.re.ReplaceAllString(s, t.rep)
+	}
+	return s
 }
 
 func clip(s string, n int) string {

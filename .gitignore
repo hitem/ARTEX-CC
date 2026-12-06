@@ -54,3 +54,12 @@ Thumbs.db
 docs/internal/
 
 /eval/cmd/eval-runner/eval-runner
+
+# ARTEX data-volume files with secrets: they live in /app/data, never in the repo; a safety net
+# in case someone copies one in
+models.json
+launches.json
+auth.json
+proxy-auth
+mcp-config.json
+egress.conf

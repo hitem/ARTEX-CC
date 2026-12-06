@@ -535,6 +535,9 @@ cmd_stop() {
   docker exec "$b" tar -C /work -cf - . | tar -xf - -C "$out/work"
   docker exec "$b" sh -c 'cat /var/log/artex-run/installs.jsonl 2>/dev/null' > "$out/installs.jsonl" || true
   write_installed_txt "$out/installs.jsonl" "$out/installed-tools.txt"
+  # the agent held a model sign-in: blank any token it may have written, and keep the copy private
+  python3 -I "$HERE/scrub_secrets.py" "$out/work" || echo "run: WARNING: scrubbing $out/work failed" >&2
+  chmod -R go-rwx "$out" 2>/dev/null || true
   {
     echo "run:        $id"
     echo "engagement: $(docker inspect -f '{{index .Config.Labels "artex.run.engagement"}}' "$b")"

@@ -35,6 +35,11 @@ SECRET_RES = [
     (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1***"),
     (re.compile(r"(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*\s*[=:]\s*)\S+"), r"\1***"),
     (re.compile(r"(?i)(-p\s*|--password[= ]\s*)\S+"), r"\1***"),
+    (re.compile(r"sk-ant-[a-z]{2,8}[0-9]{0,3}-[A-Za-z0-9_-]{8,}"), "sk-ant-***"),
+    (re.compile(r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{24,}"), "sk-***"),
+    (re.compile(r"\b(gh[opusr]_|github_pat_)[A-Za-z0-9_]{20,}"), r"\1***"),
+    (re.compile(r"\bartexrun_[A-Za-z0-9_-]{8,}"), "artexrun_***"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), "***jwt***"),
 ]
 NO_ARGS_TOOLS = {"save_task_credential", "list_task_credentials"}
 WRAPPERS = {"sudo", "env", "nohup", "timeout", "time", "nice", "sh", "bash", "-c", "exec", "wsl.exe", "wsl", "--"}
