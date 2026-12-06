@@ -31,6 +31,12 @@ vi.mock('../../lib/api/overview', () => ({
   })),
 }))
 
+const setSelectedTask = vi.fn()
+vi.mock('../../lib/engagement', async () => {
+  const real = await vi.importActual<typeof import('../../lib/engagement')>('../../lib/engagement')
+  return { ...real, setSelectedTask }
+})
+
 const { default: Overview } = await import('../Overview')
 
 function renderPage() {
@@ -54,11 +60,17 @@ describe('Overview', () => {
     expect(screen.getAllByText('/work/report.md').length).toBeGreaterThan(0)
   })
 
-  it('narrows to one engagement when its row is clicked', async () => {
+  it('narrows to one engagement with its filter button', async () => {
     renderPage()
-    fireEvent.click(await screen.findByText('#3 example.org recon'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Filter the overview to engagement 3' }))
     expect(screen.getByText('All engagements', { selector: 'button' })).toBeInTheDocument()
     expect(screen.getByText(/No runs yet/)).toBeInTheDocument()
+  })
+
+  it('opens the engagement dashboard when its row is clicked', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByText('#3 example.org recon'))
+    expect(setSelectedTask).toHaveBeenCalledWith(3)
   })
 
   it('opens the list behind a number', async () => {

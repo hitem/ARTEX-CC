@@ -234,3 +234,36 @@ func TestLaunchOneActiveEngagement(t *testing.T) {
 		t.Fatalf("engagement 8 did not start after 7 ended: %s %v", rec.Body, switched)
 	}
 }
+
+func TestLaunchPauseResume(t *testing.T) {
+	a := newLaunchAPI(t, &launchStore{}, "launch-tok")
+	h := a.Handler()
+	modelReq(t, h, "POST", "/api/models", `{"kind":"anthropic-api","secret":"sk-ant-api03-aaaaaaaaaaaaaaaa"}`)
+	modelReq(t, h, "POST", "/api/launch", `{"task_id":7}`)
+	var job LaunchJob
+	_ = json.Unmarshal(launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok").Body.Bytes(), &job)
+	if rec := modelReq(t, h, "POST", "/api/launch/"+job.ID+"/pause", ""); rec.Code != http.StatusConflict {
+		t.Fatalf("paused a run that was still starting: %d", rec.Code)
+	}
+	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"running","run":"20261206-150000-e7-claude"}`, "launch-tok")
+	modelReq(t, h, "POST", "/api/launch/"+job.ID+"/pause", "")
+	rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok")
+	if !strings.Contains(rec.Body.String(), `"action":"pause"`) || !strings.Contains(rec.Body.String(), "20261206-150000-e7-claude") {
+		t.Fatalf("pause claim: %s", rec.Body)
+	}
+	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"paused"}`, "launch-tok")
+	if rec := modelReq(t, h, "POST", "/api/launch/"+job.ID+"/pause", ""); rec.Code != http.StatusConflict {
+		t.Fatalf("paused twice: %d", rec.Code)
+	}
+	modelReq(t, h, "POST", "/api/launch/"+job.ID+"/resume", "")
+	if rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok"); !strings.Contains(rec.Body.String(), `"action":"resume"`) {
+		t.Fatalf("resume claim: %s", rec.Body)
+	}
+	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"paused"}`, "launch-tok")
+	// stop works from paused, and a late report does not undo it
+	modelReq(t, h, "POST", "/api/launch/"+job.ID+"/stop", "")
+	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"running"}`, "launch-tok")
+	if rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok"); !strings.Contains(rec.Body.String(), `"action":"stop"`) {
+		t.Fatalf("stop from paused: %s", rec.Body)
+	}
+}

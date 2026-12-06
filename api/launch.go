@@ -12,6 +12,8 @@ package api
 //   GET  /api/launch[?task=]          run requests, newest first, and whether the launcher is up
 //   POST /api/launch                  queue {task_id, profile_id, instructions, minutes, max_commands, max_turns}
 //   POST /api/launch/{id}/stop        cancel a queued request or stop its run
+//   POST /api/launch/{id}/pause       freeze a running run (docker pause; the time limit waits)
+//   POST /api/launch/{id}/resume      let a paused run go on
 // Launcher (its own token, ARTEX_LAUNCHER_TOKEN, in the Authorization header):
 //   POST /api/launcher/claim          the next thing to do: start, stop or none
 //   POST /api/launcher/active         requests that have a live run (after a launcher restart)
@@ -56,7 +58,8 @@ type LaunchRequest struct {
 	Minutes      int    `json:"minutes"`
 	MaxCommands  int    `json:"max_commands"`
 	MaxTurns     int    `json:"max_turns"`
-	Status       string `json:"status"` // queued, starting, running, stopping, done, failed, cancelled
+	Status       string `json:"status"`         // queued, starting, running, paused, stopping, done, failed, cancelled
+	Want         string `json:"want,omitempty"` // pause or resume, waiting for the launcher
 	Run          string `json:"run,omitempty"`
 	Message      string `json:"message,omitempty"`
 	Created      string `json:"created"`
@@ -90,6 +93,8 @@ func (a *API) registerLaunchRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/launch", a.handleLaunchList)
 	mux.HandleFunc("POST /api/launch", a.handleLaunchCreate)
 	mux.HandleFunc("POST /api/launch/{id}/stop", a.handleLaunchStop)
+	mux.HandleFunc("POST /api/launch/{id}/pause", a.handleLaunchPauseResume("pause"))
+	mux.HandleFunc("POST /api/launch/{id}/resume", a.handleLaunchPauseResume("resume"))
 	mux.HandleFunc("POST /api/launcher/claim", a.launcherOnly(a.handleLauncherClaim))
 	mux.HandleFunc("POST /api/launcher/active", a.launcherOnly(a.handleLauncherActive))
 	mux.HandleFunc("POST /api/launcher/secret", a.launcherOnly(a.handleLauncherSecret))
@@ -422,8 +427,8 @@ func (a *API) handleLaunchStop(w http.ResponseWriter, r *http.Request) {
 	switch q.Status {
 	case "queued":
 		q.Status, q.Message = "cancelled", "cancelled before it started"
-	case "starting", "running":
-		q.Status, q.Message = "stopping", "stop requested"
+	case "starting", "running", "paused":
+		q.Status, q.Message, q.Want = "stopping", "stop requested", ""
 	default:
 		writeError(w, http.StatusConflict, "already "+q.Status)
 		return
@@ -433,13 +438,39 @@ func (a *API) handleLaunchStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, q)
 }
 
+func (a *API) handleLaunchPauseResume(want string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a.launch.mu.Lock()
+		defer a.launch.mu.Unlock()
+		a.loadLaunchesLocked()
+		q := a.launch.reqs[r.PathValue("id")]
+		if q == nil {
+			writeError(w, http.StatusNotFound, "no such run request")
+			return
+		}
+		if want == "pause" && q.Status != "running" || want == "resume" && q.Status != "paused" {
+			writeError(w, http.StatusConflict, "cannot "+want+" a run that is "+q.Status)
+			return
+		}
+		q.Want, q.Updated = want, nowStamp()
+		q.Message = map[string]string{"pause": "pausing…", "resume": "resuming…"}[want]
+		a.saveLaunchesLocked()
+		writeJSON(w, http.StatusOK, q)
+	}
+}
+
+// liveStatus: a run that holds the active engagement.
+func liveStatus(s string) bool {
+	return s == "starting" || s == "running" || s == "paused" || s == "stopping"
+}
+
 // --- launcher side -----------------------------------------------------------------------------
 
 var labelSafe = regexp.MustCompile(`[^a-z0-9-]+`)
 
 // LaunchJob is what the launcher gets for a start: everything run.sh needs, no secret.
 type LaunchJob struct {
-	Action       string `json:"action"` // start, stop, none
+	Action       string `json:"action"` // start, stop, pause, resume, none
 	ID           string `json:"id,omitempty"`
 	TaskID       int64  `json:"task_id,omitempty"`
 	Label        string `json:"label,omitempty"`
@@ -478,13 +509,22 @@ func (a *API) handleLauncherClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, q := range a.launch.reqs {
+		if q.Want != "" && q.Run != "" && (q.Want == "pause" && q.Status == "running" || q.Want == "resume" && q.Status == "paused") {
+			action := q.Want
+			q.Want, q.Updated = "", nowStamp()
+			a.saveLaunchesLocked()
+			writeJSON(w, http.StatusOK, LaunchJob{Action: action, ID: q.ID, TaskID: q.TaskID, Run: q.Run})
+			return
+		}
+	}
 	if next == nil {
 		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
 		return
 	}
 	// One active engagement: a run for another engagement waits until the live one has ended.
 	for _, q := range a.launch.reqs {
-		if q.TaskID != next.TaskID && (q.Status == "starting" || q.Status == "running" || q.Status == "stopping") {
+		if q.TaskID != next.TaskID && liveStatus(q.Status) {
 			msg := fmt.Sprintf("waiting: a run of engagement #%d is live, and ARTEX has one active engagement", q.TaskID)
 			if next.Message != msg {
 				next.Message, next.Updated = msg, nowStamp()
@@ -551,7 +591,7 @@ func (a *API) handleLauncherActive(w http.ResponseWriter, r *http.Request) {
 	a.loadLaunchesLocked()
 	out := []LaunchJob{}
 	for _, q := range a.launch.reqs {
-		if q.Run != "" && (q.Status == "running" || q.Status == "stopping" || q.Status == "starting") {
+		if q.Run != "" && liveStatus(q.Status) {
 			out = append(out, LaunchJob{Action: q.Status, ID: q.ID, TaskID: q.TaskID, Run: q.Run})
 		}
 	}
@@ -608,8 +648,8 @@ func (a *API) handleLauncherReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if b.Status != "running" && b.Status != "done" && b.Status != "failed" {
-		writeError(w, http.StatusBadRequest, "status: running, done or failed")
+	if b.Status != "running" && b.Status != "paused" && b.Status != "done" && b.Status != "failed" {
+		writeError(w, http.StatusBadRequest, "status: running, paused, done or failed")
 		return
 	}
 	if b.Run != "" && !runIDRE.MatchString(b.Run) {
@@ -628,7 +668,7 @@ func (a *API) handleLauncherReport(w http.ResponseWriter, r *http.Request) {
 		q.Run = b.Run
 	}
 	// a stop asked for while starting stays a stop
-	if !(q.Status == "stopping" && b.Status == "running") {
+	if !(q.Status == "stopping" && (b.Status == "running" || b.Status == "paused")) {
 		q.Status = b.Status
 	}
 	if msg := strings.TrimSpace(b.Message); msg != "" {

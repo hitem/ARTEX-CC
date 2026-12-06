@@ -84,6 +84,11 @@ def box_exists(run):
     return subprocess.run(["docker", "inspect", "artex-run-" + run], capture_output=True).returncode == 0
 
 
+def box_paused(run):
+    r = subprocess.run(["docker", "inspect", "-f", "{{.State.Paused}}", "artex-run-" + run], capture_output=True, text=True)
+    return r.stdout.strip() == "true"
+
+
 def box_deadline(run):
     r = subprocess.run(["docker", "inspect", "-f", '{{index .Config.Labels "artex.run.deadline"}}', "artex-run-" + run],
                        capture_output=True, text=True)
@@ -232,8 +237,13 @@ def watch():
         if not box_exists(run):
             finish(req, "the run ended")
             continue
+        if box_paused(run):  # the time limit waits while paused
+            info["paused_s"] = info.get("paused_s", 0) + POLL
+            continue
         deadline = box_deadline(run)
-        if deadline and now >= deadline.astimezone(datetime.timezone.utc):
+        if deadline:
+            deadline = deadline.astimezone(datetime.timezone.utc) + datetime.timedelta(seconds=info.get("paused_s", 0))
+        if deadline and now >= deadline:
             finish(req, "time limit reached")
             continue
         status = run_sh("agent-status", run, timeout=30).stdout.strip()
@@ -270,6 +280,16 @@ def main():
             job = call("/api/launcher/claim", {})
             if job.get("action") == "start":
                 start(job)
+            elif job.get("action") in ("pause", "resume") and REQ_RE.match(job.get("id", "")) and RUN_RE.match(job.get("run", "")):
+                r = run_sh(job["action"], job["run"], timeout=60)
+                if job["id"] not in active:
+                    active[job["id"]] = {"run": job["run"], "kind": ""}
+                if r.returncode == 0:
+                    report(job["id"], "paused" if job["action"] == "pause" else "running", job["run"],
+                           "paused: the agent and its tools are frozen, the time limit waits" if job["action"] == "pause" else "resumed")
+                else:
+                    report(job["id"], "running" if job["action"] == "pause" else "paused", job["run"],
+                           "could not %s: %s" % (job["action"], (r.stderr or r.stdout)[-300:]))
             elif job.get("action") == "stop" and REQ_RE.match(job.get("id", "")):
                 if job["id"] not in active and RUN_RE.match(job.get("run", "")):
                     active[job["id"]] = {"run": job["run"], "kind": ""}

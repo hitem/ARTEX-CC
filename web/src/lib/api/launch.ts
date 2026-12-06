@@ -35,7 +35,8 @@ export interface LaunchRequest {
   minutes: number
   max_commands: number
   max_turns: number
-  status: 'queued' | 'starting' | 'running' | 'stopping' | 'done' | 'failed' | 'cancelled'
+  status: 'queued' | 'starting' | 'running' | 'paused' | 'stopping' | 'done' | 'failed' | 'cancelled'
+  want?: 'pause' | 'resume'
   run?: string
   message?: string
   created: string
@@ -78,6 +79,10 @@ export const listLaunches = (task?: number) =>
   )
 export const startLaunch = (input: LaunchInput) =>
   request<LaunchRequest>('/api/launch', { method: 'POST', body: JSON.stringify(input) })
+export const pauseLaunch = (id: string) =>
+  request<LaunchRequest>(`/api/launch/${encodeURIComponent(id)}/pause`, { method: 'POST' })
+export const resumeLaunch = (id: string) =>
+  request<LaunchRequest>(`/api/launch/${encodeURIComponent(id)}/resume`, { method: 'POST' })
 export const stopLaunch = (id: string) =>
   request<LaunchRequest>(`/api/launch/${encodeURIComponent(id)}/stop`, { method: 'POST' })
 

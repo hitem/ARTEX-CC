@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Box, FileText, Globe, Layers, PackagePlus, PenLine, Terminal, Wrench } from 'lucide-react'
+import { Box, FileText, Filter, Globe, Layers, PackagePlus, PenLine, Terminal, Wrench } from 'lucide-react'
 import { Badge } from '../components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
@@ -361,7 +361,7 @@ export default function Overview() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Engagement</TableHead><TableHead>Status</TableHead>
+                <TableHead>Engagement</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Findings</TableHead>
                 <TableHead className="text-right">Requests</TableHead><TableHead className="text-right">Errors</TableHead>
                 <TableHead className="text-right">Commands</TableHead><TableHead className="text-right">Reads</TableHead>
                 <TableHead className="text-right">Writes</TableHead><TableHead className="text-right">Installs</TableHead>
@@ -370,12 +370,41 @@ export default function Overview() {
             </TableHeader>
             <TableBody>
               {engagements.map(e => (
-                <TableRow key={e.task_id} className={cn('cursor-pointer', eng === e.task_id && 'bg-muted')} onClick={() => { setEng(e.task_id); setRunId(null) }}>
+                <TableRow key={e.task_id} className={cn('cursor-pointer', eng === e.task_id && 'bg-muted')} onClick={() => openDashboard(e.task_id)} title="Open this engagement's dashboard">
                   <TableCell className="max-w-xs truncate" title={e.name}>
+                    <button
+                      className="mr-1 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      title="Show only this engagement in the overview"
+                      aria-label={`Filter the overview to engagement ${e.task_id}`}
+                      onClick={ev => {
+                        ev.stopPropagation()
+                        setEng(eng === e.task_id ? null : e.task_id)
+                        setRunId(null)
+                      }}
+                    >
+                      <Filter className="size-3.5" />
+                    </button>
                     #{e.task_id} {e.name}
                     {q.data?.active_task_id === e.task_id && <Badge variant="get" className="ml-2">active</Badge>}
                   </TableCell>
                   <TableCell><Badge variant="outline">{e.status || '—'}</Badge></TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {e.findings ? (
+                      <button
+                        className="rounded px-1 font-semibold text-rose-500 underline-offset-2 hover:underline"
+                        title="Open this engagement's findings"
+                        onClick={ev => {
+                          ev.stopPropagation()
+                          setSelectedTask(e.task_id)
+                          navigate(withTask('/findings', location.search, e.task_id))
+                        }}
+                      >
+                        {n(e.findings)}
+                      </button>
+                    ) : (
+                      n(e.findings)
+                    )}
+                  </TableCell>
                   <NumCell value={e.requests} onClick={() => show({ kind: 'requests', task: e.task_id })} />
                   <TableCell className="text-right tabular-nums">{n(e.errors)}</TableCell>
                   <NumCell value={e.activity?.command} onClick={() => show({ kind: 'command', task: e.task_id })} />

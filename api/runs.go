@@ -352,6 +352,7 @@ type OverviewEngagement struct {
 	Activity map[string]int `json:"activity"` // kind -> count
 	Tools    []ToolCount    `json:"tools"`
 	Runs     int            `json:"runs"`
+	Findings int            `json:"findings"`
 	Last     string         `json:"last,omitempty"`
 }
 
@@ -388,7 +389,7 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 	out := overview{Totals: map[string]int{}}
 	out.ActiveTask, _ = a.activeEngagement()
 	for _, e := range engs {
-		oe := &OverviewEngagement{TaskID: e.ID, Name: e.Goal, Status: e.Status, Activity: map[string]int{}}
+		oe := &OverviewEngagement{TaskID: e.ID, Name: e.Goal, Status: e.Status, Activity: map[string]int{}, Findings: e.FindingCount}
 		byExp[e.ExplorationID], byTask[e.ID] = oe, oe
 	}
 	if ov, ok := a.store.(activityOverviewer); ok {

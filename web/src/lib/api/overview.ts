@@ -19,6 +19,7 @@ export interface OverviewEngagement {
   activity: Record<string, number>
   tools: ToolCount[] | null
   runs: number
+  findings?: number
   last?: string
 }
 

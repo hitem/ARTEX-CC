@@ -15,6 +15,7 @@
 #                                         <run folder>/run-<id>/, then delete the box and its firewall
 #   run.sh discard <id>                   delete the box and its firewall without collecting anything
 #   run.sh list                           live runs
+#   run.sh pause <id> / resume <id>       freeze / continue a run (the time limit waits while paused)
 #
 # Agent runs (Claude Code inside the run box; start the run with --agent):
 #   run.sh agent <id> --task "..." | --task-file F | --interactive  [--max-turns N] [--model M]
@@ -368,8 +369,9 @@ for rel, content in json.load(sys.stdin).items():
   fi
 }
 
-cmd_agent_status() {  # run.sh agent-status <id>: running, or finished <exit code>
+cmd_agent_status() {  # run.sh agent-status <id>: running, paused, or finished <exit code>
   local id="${1:-}"; need_run "$id"
+  is_paused "$id" && { echo paused; return; }
   local code; code="$(docker exec "$(box "$id")" sh -c 'cat /work/agent/exit-code 2>/dev/null')" || true
   if [ -n "$code" ]; then echo "finished $code"; else echo running; fi
 }
@@ -440,10 +442,11 @@ if r.get("confirm_name") is True: print("--confirm-name")
 }
 
 cmd_watch() {  # internal: $1 = run, $2 = deadline, $3 = run folder
-  local id="$1" deadline="$2" out="$3" end
+  local id="$1" deadline="$2" out="$3" end paused
   end="$(date -d "$deadline" +%s)"
   while [ "$(date +%s)" -lt "$end" ]; do
-    docker inspect "$(box "$id")" >/dev/null 2>&1 || exit 0   # stopped by hand
+    paused="$(docker inspect -f '{{.State.Paused}}' "$(box "$id")" 2>/dev/null)" || exit 0   # stopped by hand
+    [ "$paused" = true ] && end=$((end + 10))   # the time limit waits while the run is paused
     sleep 10
   done
   docker inspect "$(box "$id")" >/dev/null 2>&1 || exit 0
@@ -507,8 +510,21 @@ with open(sys.argv[2], "w") as f:
 PY
 }
 
+cmd_pause() {  # run.sh pause <id>: freeze the box (agent and tools); the time limit waits
+  local id="${1:-}"; need_run "$id"
+  docker pause "$(box "$id")" >/dev/null && echo "run: run $id paused"
+}
+
+cmd_resume() {  # run.sh resume <id>
+  local id="${1:-}"; need_run "$id"
+  docker unpause "$(box "$id")" >/dev/null && echo "run: run $id resumed"
+}
+
+is_paused() { [ "$(docker inspect -f '{{.State.Paused}}' "$(box "$1")" 2>/dev/null)" = true ]; }
+
 cmd_stop() {
   local id="${1:-}" dest="${2:-}"; need_run "$id"
+  is_paused "$id" && docker unpause "$(box "$id")" >/dev/null   # collecting needs a running box
   [ -n "$dest" ] || die "usage: run.sh stop <id> <run folder> (or run.sh discard <id>)"
   dest="$(to_local_path "$dest")"
   mkdir -p "$dest" || die "cannot create $dest"
@@ -578,6 +594,8 @@ case "${1:-}" in
   agent-log) shift; cmd_agent_log "$@" ;;
   agent-login) shift; cmd_agent_login "$@" ;;
   agent-status) shift; cmd_agent_status "$@" ;;
+  pause) shift; cmd_pause "$@" ;;
+  resume) shift; cmd_resume "$@" ;;
   agent-auth) shift; cmd_agent_auth "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
   *) sed -n '2,37p' "$0"; exit 1 ;;

@@ -2,9 +2,9 @@
 // Scope added here counts as the operator's and is approved; scope an agent adds later still
 // waits for approval. Credentials are stored encrypted with the engagement.
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Rocket, Trash2 } from 'lucide-react'
+import { Loader2, Plus, Rocket, Trash2 } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input'
@@ -50,6 +50,8 @@ const lines = (s: string) =>
 
 export default function NewEngagement() {
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  const [stage, setStage] = useState('')
   const models = useQuery({ queryKey: ['models'], queryFn: getModels })
   const [goal, setGoal] = useState('')
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT)
@@ -80,6 +82,7 @@ export default function NewEngagement() {
 
   const submit = useMutation({
     mutationFn: async () => {
+      setStage('Creating the engagement…')
       const created = await createEngagement({
         goal: goal.trim(),
         description: prompt.trim() || undefined,
@@ -94,6 +97,7 @@ export default function NewEngagement() {
       })
       let runError = ''
       if (runNow) {
+        setStage('Starting the agent…')
         try {
           await startLaunch({
             task_id: created.task_id,
@@ -107,12 +111,17 @@ export default function NewEngagement() {
           runError = (e as Error).message
         }
       }
+      // The engagement list must know the new engagement before its dashboard opens, or the
+      // selection falls back to the default engagement.
+      setStage('Opening its dashboard…')
+      await qc.refetchQueries({ queryKey: ['engagements'] })
       return { ...created, runError }
     },
     onSuccess: res => {
       setSelectedTask(res.task_id)
-      navigate(`/?task=${res.task_id}`, { state: { problems: res.problems, runError: res.runError } })
+      navigate(`/?task=${res.task_id}`, { replace: true, state: { problems: res.problems, runError: res.runError } })
     },
+    onSettled: () => setStage(''),
   })
 
   const setCred = (i: number, patch: Partial<CredentialEntry>) =>
@@ -120,6 +129,14 @@ export default function NewEngagement() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6">
+      {submit.isPending && (
+        <div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm">
+          <div className="flex items-center gap-3 rounded-lg border bg-card px-5 py-4 shadow-lg">
+            <Loader2 className="size-5 animate-spin text-teal-400" />
+            <span className="text-sm">{stage || 'Working…'}</span>
+          </div>
+        </div>
+      )}
       <div>
         <h1 className="text-2xl font-semibold text-foreground">New engagement</h1>
         <p className="text-sm text-muted-foreground">
