@@ -339,13 +339,13 @@ function ModelCard({
               2.{' '}
               {login.paste === 'code'
                 ? 'Copy the code shown after signing in and paste it here.'
-                : 'After signing in, your browser ends on a page that cannot load (it starts with http://localhost). Copy that whole address from the address bar and paste it here.'}
+                : 'After signing in, your browser ends on a page that cannot load (its address starts with http://localhost or http://127.0.0.1). Copy that whole address from the address bar and paste it here.'}
             </p>
             <div className="flex gap-2">
               <Input
                 autoComplete="off"
                 value={paste}
-                placeholder={login.paste === 'code' ? 'code' : 'http://localhost:…/…?code=…'}
+                placeholder={login.paste === 'code' ? 'code' : 'http://localhost:…/…?code=… or http://127.0.0.1:…'}
                 onChange={e => setPaste(e.target.value)}
               />
               <Button disabled={!paste || finish.isPending} onClick={() => finish.mutate()}>

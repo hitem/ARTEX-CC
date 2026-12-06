@@ -637,7 +637,7 @@ func checkCallbackAddress(input, port string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(input))
 	if err != nil || u.Scheme != "http" || port == "" || u.Port() != port ||
 		(u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.User != nil {
-		return "", fmt.Errorf("paste the whole address from the browser's address bar after signing in (it starts with http://localhost:%s/)", port)
+		return "", fmt.Errorf("paste the whole address from the browser's address bar after signing in (it starts with http://localhost:%s/ or http://127.0.0.1:%s/)", port, port)
 	}
 	if u.Query().Get("code") == "" && u.Query().Get("error") == "" {
 		return "", errors.New("that address has no code in it: sign in first, then copy the address of the page that did not load")
@@ -915,7 +915,15 @@ func (a *API) finishModelLogin(l *modelLogin, input, port string) (secret, kind 
 		if strings.ContainsAny(input, "\r\n\x1b") || len(input) > 512 {
 			return "", "", errors.New("paste only the code Claude showed after signing in")
 		}
-		if _, err := l.pty.WriteString(input + "\r"); err != nil {
+		// Type it like a person: Claude's input box drops a long code that arrives in one burst.
+		for _, r := range input {
+			if _, err := l.pty.WriteString(string(r)); err != nil {
+				return "", "", err
+			}
+			time.Sleep(4 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
+		if _, err := l.pty.WriteString("\r"); err != nil {
 			return "", "", err
 		}
 		deadline := time.After(60 * time.Second)
