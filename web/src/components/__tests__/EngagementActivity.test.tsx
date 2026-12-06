@@ -11,12 +11,17 @@ const getOverviewItems = vi.fn(async (kind: string, _task?: number | null, tool?
 vi.mock('../../lib/api/overview', () => ({
   getOverview: vi.fn(async () => ({
     totals: {}, untagged_requests: 0, active_task_id: 2,
-    engagements: [{ task_id: 2, name: 'example.com web test', status: 'active', requests: 100, hosts: 3, errors: 20, findings: 4,
+    engagements: [{ task_id: 2, name: 'example.com web test', status: 'active', requests: 100, hosts: 3, errors: 20, findings: 4, severity: { low: 1, high: 2 },
       activity: { command: 9, file_read: 5, file_write: 2, install: 1, mcp: 7 },
       tools: [{ tool: 'nuclei', kind: 'command', count: 6 }, { tool: 'katana', kind: 'install', count: 1 }], runs: 1 }],
     runs: [{ run: '20261206-120000-site', task_id: 2, started: '2026-12-06T12:00:00Z', installs: 1, files: 4, requests: 100, hosts: 3, errors: 20 }],
   })),
   getOverviewItems: (...a: [string, number?, string?]) => getOverviewItems(...a),
+  getTaskFindings: vi.fn(async () => [
+    { id: 30, name: 'Project notes file served', vulnclass: 'info-disclosure', severity: 'low', summary: 's', status: '', dismissed: false, merged_into: 0 },
+    { id: 31, name: 'Exposed admin panel', vulnclass: 'exposure', severity: 'high', summary: 's', status: '', dismissed: false, merged_into: 0 },
+    { id: 32, name: 'Dismissed one', vulnclass: 'x', severity: 'critical', summary: 's', status: '', dismissed: true, merged_into: 0 },
+  ]),
   getRunDetail: vi.fn(async () => ({ run: { run: '20261206-120000-site', task_id: 2, started: '2026-12-06T12:00:00Z' },
     hosts: [], activity: [{ id: 1, exploration_id: 20, kind: 'command', tool: 'httpx', summary: 'httpx -l hosts' }] })),
 }))
@@ -32,8 +37,18 @@ function renderIt() {
 }
 
 describe('EngagementActivity', () => {
-  it('shows the network tab first, with hosts linked to Traffic', async () => {
+  it('shows the open findings first, worst first, with severity counts', async () => {
     renderIt()
+    const high = await screen.findByText('#31 Exposed admin panel')
+    const low = screen.getByText('#30 Project notes file served')
+    expect(high.compareDocumentPosition(low) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(/Dismissed one/)).toBeNull()
+    expect(screen.getByLabelText('Findings: 0 critical, 2 high, 0 medium, 1 low, 0 info')).toBeInTheDocument()
+  })
+
+  it('has a network tab with hosts linked to Traffic', async () => {
+    renderIt()
+    fireEvent.click(await screen.findByRole('tab', { name: /Network/ }))
     const host = await screen.findByText('www.example.com')
     expect(host.closest('a')?.getAttribute('href')).toBe('/traffic?host=www.example.com&task=2')
     expect(screen.getByText('25%')).toBeInTheDocument()

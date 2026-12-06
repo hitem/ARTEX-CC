@@ -149,3 +149,18 @@ func TestActivityItems(t *testing.T) {
 		t.Errorf("unmet expectations: %v", err)
 	}
 }
+
+func TestFindingSeverities(t *testing.T) {
+	t.Parallel()
+	s, mock := newRegexpMockStore(t)
+	mock.ExpectQuery(`FROM findings WHERE NOT dismissed AND merged_into IS NULL`).
+		WillReturnRows(sqlmock.NewRows([]string{"task_id", "severity", "count"}).
+			AddRow(int64(12), "low", 1).AddRow(int64(12), "high", 2).AddRow(int64(3), "medium", 1))
+	got, err := s.FindingSeverities(context.Background())
+	if err != nil || got[12]["low"] != 1 || got[12]["high"] != 2 || got[3]["medium"] != 1 {
+		t.Fatalf("FindingSeverities = %+v, %v", got, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}

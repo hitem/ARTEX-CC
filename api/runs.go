@@ -335,6 +335,11 @@ func clip(s string, n int) string {
 	return s[:n] + "…"
 }
 
+// findingSeverities is the store's per-engagement count of open findings by severity.
+type findingSeverities interface {
+	FindingSeverities(ctx context.Context) (map[int64]map[string]int, error)
+}
+
 type activityOverviewer interface {
 	ActivityOverview(ctx context.Context) ([]store.ActivityAgg, error)
 	ActivityByWorker(ctx context.Context, worker string, limit int) ([]tools.Activity, error)
@@ -353,6 +358,7 @@ type OverviewEngagement struct {
 	Tools    []ToolCount    `json:"tools"`
 	Runs     int            `json:"runs"`
 	Findings int            `json:"findings"`
+	Severity map[string]int `json:"severity,omitempty"` // open findings by severity
 	Last     string         `json:"last,omitempty"`
 }
 
@@ -391,6 +397,15 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 	for _, e := range engs {
 		oe := &OverviewEngagement{TaskID: e.ID, Name: e.Goal, Status: e.Status, Activity: map[string]int{}, Findings: e.FindingCount}
 		byExp[e.ExplorationID], byTask[e.ID] = oe, oe
+	}
+	if fs, ok := a.store.(findingSeverities); ok {
+		if sev, err := fs.FindingSeverities(ctx); err == nil {
+			for id, m := range sev {
+				if oe := byTask[id]; oe != nil {
+					oe.Severity = m
+				}
+			}
+		}
 	}
 	if ov, ok := a.store.(activityOverviewer); ok {
 		aggs, err := ov.ActivityOverview(ctx)

@@ -93,3 +93,30 @@ func (s *Store) ActivityItems(ctx context.Context, explorationID int64, kinds []
 	}
 	return out, rows.Err()
 }
+
+// FindingSeverities counts each engagement's open findings (not dismissed, not merged) by
+// severity, lower-cased: task id -> severity -> count.
+func (s *Store) FindingSeverities(ctx context.Context) (map[int64]map[string]int, error) {
+	rows, err := s.QueryContext(ctx, `
+		SELECT task_id, LOWER(COALESCE(severity,'')), COUNT(*)
+		FROM findings WHERE NOT dismissed AND merged_into IS NULL
+		GROUP BY 1, 2`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]map[string]int{}
+	for rows.Next() {
+		var task int64
+		var sev string
+		var n int
+		if err := rows.Scan(&task, &sev, &n); err != nil {
+			return nil, err
+		}
+		if out[task] == nil {
+			out[task] = map[string]int{}
+		}
+		out[task][sev] += n
+	}
+	return out, rows.Err()
+}

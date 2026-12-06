@@ -5,6 +5,14 @@ import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('../../components/LaunchPanel', () => ({ LaunchPanel: () => <div>run controls</div> }))
 
+const startLaunch = vi.fn(async () => ({ id: 'x' }))
+vi.mock('../../lib/api/launch', () => ({
+  listLaunches: vi.fn(async () => ({ launcher_online: true, launcher_configured: true, requests: [
+    { id: 'a1', task_id: 3, profile_id: 'p1', profile_name: 'Claude', instructions: 'full test', minutes: 60, max_commands: 500, max_turns: 200, status: 'done', created: '2026-12-06T12:00:00Z', updated: '' },
+  ] })),
+  startLaunch: (...a: unknown[]) => startLaunch(...(a as [])),
+}))
+
 vi.mock('../../lib/api/overview', () => ({
   getOverview: vi.fn(async () => ({
     totals: { requests: 120, command: 9, runs: 1 },
@@ -19,6 +27,7 @@ vi.mock('../../lib/api/overview', () => ({
     runs: [{ run: '20261206-120000-site', task_id: 2, started: '2026-12-06T12:00:00Z', stopped: '2026-12-06T12:30:00Z',
       installs: 1, files: 4, requests: 100, hosts: 3, errors: 4 }],
   })),
+  getTaskFindings: vi.fn(async () => []),
   getOverviewItems: vi.fn(async (kind: string) => kind === 'requests'
     ? { kind, hosts: [{ host: 'www.example.com', requests: 80, errors: 2, task_id: 2, engagement: 'example.com web test' }] }
     : { kind, items: [{ id: 9, exploration_id: 20, kind: 'install', tool: 'katana', worker: '20261206-120000-site',
@@ -68,7 +77,7 @@ describe('Overview', () => {
     expect(screen.getByText('All engagements', { selector: 'button' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Open dashboard/ })).toBeInTheDocument()
     expect(screen.getByText('run controls')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /Network/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /Findings/ })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(screen.getAllByText('#3 example.org recon')[0])
     fireEvent.click(screen.getByRole('tab', { name: /Runs/ }))
     expect(screen.getByText('No runs for this engagement yet.')).toBeInTheDocument()
@@ -95,5 +104,13 @@ describe('Overview', () => {
     expect(await screen.findByText('sha256 abc')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Show requests' }))
     expect(await screen.findByText('Requests by host')).toBeTruthy()
+  })
+
+  it('reruns an engagement with its last settings after a yes', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Run engagement 3 again' }))
+    expect(await screen.findByText(/Same settings as the last run: Claude, 60 minutes/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, run again' }))
+    await vi.waitFor(() => expect(startLaunch).toHaveBeenCalledWith({ task_id: 3, profile_id: 'p1', instructions: 'full test', minutes: 60, max_commands: 500, max_turns: 200 }))
   })
 })

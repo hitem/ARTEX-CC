@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
 import { listLaunches, pauseLaunch, resumeLaunch, startLaunch, stopLaunch, type LaunchRequest } from '../lib/api/launch'
+import { RerunButton } from './RerunButton'
 import { getRunDetail } from '../lib/api/overview'
 import { cn } from '../lib/utils'
 
@@ -118,6 +119,7 @@ export function LaunchPanel({ taskId }: { taskId: number }) {
               launcher {data.launcher_online ? 'online' : data.launcher_configured ? 'offline' : 'not set up'}
             </span>
           )}
+          {reqs.length > 0 && <RerunButton taskId={taskId} last={reqs[0]} disabled={live} />}
           <Button size="sm" variant="outline" disabled={live} onClick={() => setOpen(o => !o)} aria-label="Start a run">
             <Play /> Start a run
           </Button>

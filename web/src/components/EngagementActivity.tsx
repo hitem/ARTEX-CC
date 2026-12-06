@@ -4,17 +4,18 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Box, Cpu, FileText, Globe, PackagePlus, PenLine, Shield, Terminal, Wrench, X } from 'lucide-react'
-import { Badge } from './ui/badge'
+import { Box, Bug, Cpu, FileText, Globe, PackagePlus, PenLine, Shield, Terminal, Wrench, X } from 'lucide-react'
+import { Badge, severityVariant } from './ui/badge'
+import { SeverityCounts } from './SeverityCounts'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import { DetailList, duration, n, RunPanel, ToolList, when } from './ActivityDetail'
-import { getOverview, type DetailKind } from '../lib/api/overview'
+import { getOverview, getTaskFindings, type DetailKind } from '../lib/api/overview'
 import { cn } from '../lib/utils'
 
-export type ActivityTab = DetailKind | 'runs' | 'tools'
+export type ActivityTab = DetailKind | 'findings' | 'runs' | 'tools'
 type Tab = ActivityTab
 
-export function EngagementActivity({ taskId, compact = false, initialTab = 'requests' }: { taskId: number; compact?: boolean; initialTab?: ActivityTab }) {
+export function EngagementActivity({ taskId, compact = false, initialTab = 'findings' }: { taskId: number; compact?: boolean; initialTab?: ActivityTab }) {
   const q = useQuery({ queryKey: ['overview'], queryFn: getOverview, refetchInterval: 15_000 })
   const [tab, setTab] = useState<Tab>(initialTab)
   const [tool, setTool] = useState<string | undefined>()
@@ -31,6 +32,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'requ
   }
 
   const tabs: { id: Tab; label: string; icon: typeof Globe; count: number; hint?: string }[] = [
+    { id: 'findings', label: 'Findings', icon: Bug, count: e.findings ?? 0 },
     { id: 'requests', label: 'Network', icon: Globe, count: e.requests, hint: `${n(e.hosts)} hosts, ${n(e.errors)} errors` },
     { id: 'command', label: 'Commands', icon: Terminal, count: act.command ?? 0 },
     { id: 'file_read', label: 'Files read', icon: FileText, count: act.file_read ?? 0 },
@@ -48,7 +50,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'requ
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-foreground">Activity</h2>
           <Link to={`/findings?task=${taskId}`} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <Shield className="size-3.5" /> {n(e.findings)} findings
+            <Shield className="size-3.5" /> <SeverityCounts counts={e.severity} />
           </Link>
         </div>
       )}
@@ -72,7 +74,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'requ
           </button>
         ))}
       </div>
-      <div className="rounded-b-md border border-t-0 border-border bg-background p-3">
+      <div className="min-h-[20rem] rounded-b-md border border-t-0 border-border bg-background p-3">
         {(current?.hint || tool) && (
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             {current?.hint && <span>{current.hint}</span>}
@@ -84,7 +86,9 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'requ
             )}
           </div>
         )}
-        {tab === 'runs' ? (
+        {tab === 'findings' ? (
+          <FindingsList taskId={taskId} />
+        ) : tab === 'runs' ? (
           runs.length === 0 ? (
             <div className="text-sm text-muted-foreground">No runs for this engagement yet.</div>
           ) : (
@@ -137,6 +141,44 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'requ
           <DetailList detail={{ kind: tab, task: taskId, tool }} />
         )}
       </div>
+    </div>
+  )
+}
+
+function FindingsList({ taskId }: { taskId: number }) {
+  const q = useQuery({ queryKey: ['task-findings', taskId], queryFn: () => getTaskFindings(taskId), refetchInterval: 20_000 })
+  const order: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 }
+  const rows = [...(q.data ?? [])]
+    .filter(f => !f.dismissed && !f.merged_into)
+    .sort((a, b) => (order[a.severity?.toLowerCase()] ?? 5) - (order[b.severity?.toLowerCase()] ?? 5) || b.id - a.id)
+  if (q.isLoading) return <div className="text-sm text-muted-foreground">Loading…</div>
+  if (q.isError) return <div className="text-sm text-destructive">{String(q.error)}</div>
+  if (rows.length === 0) return <div className="text-sm text-muted-foreground">No open findings.</div>
+  return (
+    <div className="max-h-[32rem] overflow-auto rounded border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="w-24">Severity</TableHead><TableHead>Finding</TableHead><TableHead className="w-40">Class</TableHead>
+            <TableHead className="w-28">Status</TableHead><TableHead className="w-44">Found</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map(f => (
+            <TableRow key={f.id}>
+              <TableCell><Badge variant={severityVariant(f.severity || '')}>{f.severity || '?'}</Badge></TableCell>
+              <TableCell className="max-w-xl">
+                <Link className="underline-offset-2 hover:underline" to={`/findings?task=${taskId}&finding=${f.id}`} title={f.summary}>
+                  #{f.id} {f.name || f.summary?.slice(0, 120)}
+                </Link>
+              </TableCell>
+              <TableCell className="font-mono text-xs">{f.vulnclass}</TableCell>
+              <TableCell className="text-xs">{f.status || 'open'}</TableCell>
+              <TableCell className="text-xs text-muted-foreground">{when(f.created_at)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   )
 }

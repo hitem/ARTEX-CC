@@ -2,7 +2,7 @@
 // engagement's dashboard. Data: /api/overview, /api/overview/items and /api/overview/run
 // (api/runs.go).
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Globe } from 'lucide-react'
 import { Badge } from './ui/badge'
@@ -143,6 +143,7 @@ export function DetailList({ detail }: { detail: Detail }) {
     queryKey: ['overview-items', detail.kind, detail.task ?? 0, detail.tool ?? ''],
     queryFn: () => getOverviewItems(detail.kind, detail.task, detail.tool),
     refetchInterval: 20_000,
+    placeholderData: keepPreviousData,
   })
   const [open, setOpen] = useState<number | null>(null)
   const [filter, setFilter] = useState('')

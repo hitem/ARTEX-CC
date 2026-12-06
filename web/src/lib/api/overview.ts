@@ -20,6 +20,7 @@ export interface OverviewEngagement {
   tools: ToolCount[] | null
   runs: number
   findings?: number
+  severity?: Record<string, number> | null
   last?: string
 }
 
@@ -103,4 +104,21 @@ export function getOverview() {
 
 export function getRunDetail(run: string) {
   return request<RunDetail>(`/api/overview/run?run=${encodeURIComponent(run)}`)
+}
+
+export interface TaskFinding {
+  id: number
+  name?: string
+  vulnclass: string
+  severity: string
+  summary: string
+  status: string
+  dismissed: boolean
+  merged_into: number
+  created_at?: string
+}
+
+/** One engagement's findings (the Findings page's list, for any engagement). */
+export function getTaskFindings(task: number) {
+  return request<TaskFinding[]>(`/api/findings?task=${task}`)
 }

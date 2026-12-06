@@ -10,6 +10,9 @@ import { Badge } from '../components/ui/badge'
 import { DetailPanel, duration, mergeTools, n, NumCell, RunPanel, sameDetail, Stat, ToolList, when, type Detail } from '../components/ActivityDetail'
 import { EngagementActivity, type ActivityTab } from '../components/EngagementActivity'
 import { LaunchPanel } from '../components/LaunchPanel'
+import { RerunButton } from '../components/RerunButton'
+import { SeverityCounts } from '../components/SeverityCounts'
+import { listLaunches, type LaunchRequest } from '../lib/api/launch'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 import { getOverview } from '../lib/api/overview'
@@ -23,7 +26,7 @@ export default function Overview() {
   const location = useLocation()
   const q = useQuery({ queryKey: ['overview'], queryFn: getOverview, refetchInterval: 15_000 })
   const [eng, setEng] = useState<number | null>(null)
-  const [engTab, setEngTab] = useState<ActivityTab>('requests')
+  const [engTab, setEngTab] = useState<ActivityTab>('findings')
   const [page, setPage] = useState(0)
   const selRef = useRef<HTMLDivElement>(null)
   const [runId, setRunId] = useState<string | null>(null)
@@ -40,10 +43,20 @@ export default function Overview() {
   const requests = eng === null ? q.data?.totals.requests ?? 0 : shown.reduce((s, e) => s + e.requests, 0)
   const selectedRun = shownRuns.find(r => r.run === runId)
 
+  const launches = useQuery({ queryKey: ['launches', 'all'], queryFn: () => listLaunches(), refetchInterval: 10_000 })
+  const lastLaunch = useMemo(() => {
+    const m = new Map<number, LaunchRequest>()
+    for (const r of launches.data?.requests ?? []) if (!m.has(r.task_id)) m.set(r.task_id, r)
+    return m
+  }, [launches.data])
+  const liveTasks = useMemo(
+    () => new Set((launches.data?.requests ?? []).filter(r => ['queued', 'starting', 'running', 'paused', 'stopping'].includes(r.status)).map(r => r.task_id)),
+    [launches.data],
+  )
   const pages = Math.max(1, Math.ceil(engagements.length / PAGE))
   const pageEngs = engagements.slice(page * PAGE, page * PAGE + PAGE)
   const selected = eng === null ? undefined : engagements.find(e => e.task_id === eng)
-  const select = (id: number | null, tab: ActivityTab = 'requests') => {
+  const select = (id: number | null, tab: ActivityTab = 'findings') => {
     setEng(id)
     setEngTab(tab)
     setRunId(null)
@@ -134,6 +147,9 @@ export default function Overview() {
                     >
                       <LayoutDashboard className="size-3.5" />
                     </button>
+                    <span className="mr-1 inline-block align-middle">
+                      <RerunButton compact taskId={e.task_id} name={e.name} last={lastLaunch.get(e.task_id)} disabled={liveTasks.has(e.task_id)} />
+                    </span>
                     #{e.task_id} {e.name}
                     {q.data?.active_task_id === e.task_id && <Badge variant="get" className="ml-2">active</Badge>}
                   </TableCell>
@@ -141,7 +157,7 @@ export default function Overview() {
                   <TableCell className="text-right tabular-nums">
                     {e.findings ? (
                       <button
-                        className="rounded px-1 font-semibold text-rose-500 underline-offset-2 hover:underline"
+                        className="rounded px-1 underline-offset-2 hover:underline"
                         title="Open this engagement's findings"
                         onClick={ev => {
                           ev.stopPropagation()
@@ -149,10 +165,10 @@ export default function Overview() {
                           navigate(withTask('/findings', location.search, e.task_id))
                         }}
                       >
-                        {n(e.findings)}
+                        <SeverityCounts counts={e.severity} />
                       </button>
                     ) : (
-                      n(e.findings)
+                      <SeverityCounts counts={e.severity} />
                     )}
                   </TableCell>
                   <NumCell value={e.requests} onClick={() => select(e.task_id, 'requests')} />
@@ -205,10 +221,11 @@ export default function Overview() {
                     navigate(withTask('/findings', location.search, selected.task_id))
                   }}
                 >
-                  {n(selected.findings)} findings
+                  <SeverityCounts counts={selected.severity} />
                 </button>
               </CardTitle>
               <div className="flex gap-2">
+                <RerunButton taskId={selected.task_id} name={selected.name} last={lastLaunch.get(selected.task_id)} disabled={liveTasks.has(selected.task_id)} />
                 <button className="flex items-center gap-1 rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => openDashboard(selected.task_id)}>
                   <LayoutDashboard className="size-4" /> Open dashboard
                 </button>
