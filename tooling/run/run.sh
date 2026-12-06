@@ -155,7 +155,9 @@ cmd_start() {
 
   local ca=/home/runner/ca-bundle.pem  # leakcheck:allow (container path)
   local extra=(--mount "type=volume,src=$TOOL_CACHE,dst=/var/cache/artex-tools")
-  if [ -n "${ARTEX_REDCAT_DIR:-}" ] && [ -d "$ARTEX_REDCAT_DIR" ]; then
+  # The launcher container cannot see host folders such as /mnt/<drive>: there Docker checks the
+  # path itself (a missing folder fails the start instead of silently leaving the library out).
+  if [ -n "${ARTEX_REDCAT_DIR:-}" ] && { [ -d "$ARTEX_REDCAT_DIR" ] || [ -n "${ARTEX_IN_LAUNCHER:-}" ]; }; then
     extra+=(--mount "type=bind,src=$ARTEX_REDCAT_DIR,dst=/opt/redcat,readonly")
   fi
   docker run -d --name "$(box "$id")" "${labels[@]}" --label artex.run.role=box "${extra[@]}" \

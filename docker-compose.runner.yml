@@ -55,6 +55,7 @@ services:
       ARTEX_MCP_TOKEN: ${ARTEX_MCP_TOKEN:-}
       ARTEX_LAUNCHER_TOKEN: ${ARTEX_LAUNCHER_TOKEN:-}
       ARTEX_CLONE_DIR: ${ARTEX_CLONE_DIR:-}
+      ARTEX_IN_LAUNCHER: "1"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true
