@@ -21,6 +21,7 @@ const Tasks = lazy(() => import('./pages/Tasks'))
 const Engagements = lazy(() => import('./pages/Engagements'))
 const Commands = lazy(() => import('./pages/Commands'))
 const Usage = lazy(() => import('./pages/Usage'))
+const Overview = lazy(() => import('./pages/Overview')) // fork: all engagements
 const Workspace = lazy(() => import('./pages/Workspace'))
 const Graph = lazy(() => import('./pages/Graph'))
 const Findings = lazy(() => import('./pages/Findings'))
@@ -124,6 +125,7 @@ function MainLayout() {
                 <Route path="/intercept" element={<Intercept />} />
                 <Route path="/commands" element={<Commands />} />
                 <Route path="/usage" element={<Usage />} />
+                <Route path="/overview" element={<Overview />} />
                 <Route path="/workspace" element={<Workspace />} />
                 <Route path="/logs" element={<Logs />} />
                 <Route path="/search" element={<Search />} />

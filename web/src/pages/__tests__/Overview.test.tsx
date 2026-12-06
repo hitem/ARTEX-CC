@@ -1,0 +1,59 @@
+import { describe, it, expect, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+
+vi.mock('../../lib/api/overview', () => ({
+  getOverview: vi.fn(async () => ({
+    totals: { requests: 120, command: 9, runs: 1 },
+    untagged_requests: 20,
+    active_task_id: 2,
+    engagements: [
+      { task_id: 2, name: 'example.com web test', status: 'active', requests: 100, hosts: 3, errors: 4,
+        activity: { command: 9, file_read: 5, file_write: 2, install: 1, mcp: 7 },
+        tools: [{ tool: 'nuclei', kind: 'command', count: 6 }, { tool: 'httpx', kind: 'install', count: 1 }], runs: 1 },
+      { task_id: 3, name: 'example.org recon', status: 'done', requests: 0, hosts: 0, errors: 0, activity: {}, tools: [], runs: 0 },
+    ],
+    runs: [{ run: '20261206-120000-site', task_id: 2, started: '2026-12-06T12:00:00Z', stopped: '2026-12-06T12:30:00Z',
+      installs: 1, files: 4, requests: 100, hosts: 3, errors: 4 }],
+  })),
+  getRunDetail: vi.fn(async () => ({
+    run: { run: '20261206-120000-site', task_id: 2, started: '2026-12-06T12:00:00Z' },
+    hosts: [{ host: 'www.example.com', requests: 80, errors: 2 }],
+    activity: [
+      { id: 1, exploration_id: 20, kind: 'file_write', tool: 'Write', summary: '/work/report.md' },
+      { id: 2, exploration_id: 20, kind: 'command', tool: 'nuclei', summary: 'nuclei -l targets.txt' },
+    ],
+  })),
+}))
+
+const { default: Overview } = await import('../Overview')
+
+function renderPage() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Overview />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('Overview', () => {
+  it('shows totals, engagements, tools and a run timeline', async () => {
+    renderPage()
+    expect(await screen.findByText('#2 example.com web test')).toBeInTheDocument()
+    expect(screen.getByText('20 from before tagging')).toBeInTheDocument()
+    expect(screen.getByText('nuclei')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('20261206-120000-site'))
+    expect(await screen.findByText('www.example.com')).toBeInTheDocument()
+    expect(screen.getAllByText('/work/report.md').length).toBeGreaterThan(0)
+  })
+
+  it('narrows to one engagement when its row is clicked', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByText('#3 example.org recon'))
+    expect(screen.getByText('All engagements', { selector: 'button' })).toBeInTheDocument()
+    expect(screen.getByText(/No runs yet/)).toBeInTheDocument()
+  })
+})

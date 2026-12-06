@@ -10,6 +10,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
   MessageSquare,
   Plug,
   Radio,
@@ -39,6 +40,7 @@ export const navGroups: NavGroup[] = [
   {
     label: 'Functions',
     items: [
+      { to: '/overview', icon: LayoutGrid, label: 'Overview' },
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
       { to: '/chat', icon: MessageSquare, label: 'Chat' },
       { to: '/graph', icon: GitBranch, label: 'Graph' },

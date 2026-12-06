@@ -41,6 +41,9 @@ type API struct {
 	// plan usage reports from CLI clients (planusage.go, fork addition)
 	planToken string
 	planUsage planUsageState
+
+	// runs, activity reports and the overview (runs.go, fork addition)
+	runs runState
 }
 
 type Option func(*API)
@@ -117,6 +120,7 @@ func (a *API) Handler() http.Handler {
 	a.registerAssetsRoutes(mux)
 	a.registerTrafficRoutes(mux)
 	a.registerActivityRoutes(mux)
+	a.registerRunRoutes(mux) // fork: runs.go
 	a.registerCoverageRoutes(mux)
 	a.registerCredentialsRoutes(mux)
 	a.registerConstraintsRoutes(mux)

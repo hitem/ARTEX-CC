@@ -1,0 +1,85 @@
+// Overview of every engagement: runs, requests, commands, files, installs (fork addition,
+// api/runs.go).
+import { AUTH_REQUIRED_EVENT } from '../auth'
+import type { Activity } from '../types'
+
+export interface ToolCount {
+  tool: string
+  kind: string
+  count: number
+}
+
+export interface OverviewEngagement {
+  task_id: number
+  name: string
+  status: string
+  requests: number
+  hosts: number
+  errors: number
+  activity: Record<string, number>
+  tools: ToolCount[] | null
+  runs: number
+  last?: string
+}
+
+export interface RunInfo {
+  run: string
+  label?: string
+  ip?: string
+  task_id: number
+  started: string
+  stopped?: string
+  installs?: number
+  files?: number
+  note?: string
+}
+
+export interface OverviewRun extends RunInfo {
+  requests: number
+  hosts: number
+  errors: number
+}
+
+export interface Overview {
+  totals: Record<string, number>
+  engagements: OverviewEngagement[] | null
+  runs: OverviewRun[] | null
+  untagged_requests: number
+  active_task_id: number
+}
+
+export interface TagHost {
+  host: string
+  requests: number
+  errors: number
+}
+
+export interface RunDetail {
+  run: RunInfo
+  activity?: Activity[] | null
+  hosts?: TagHost[] | null
+}
+
+async function request<T>(path: string): Promise<T> {
+  const res = await fetch(path)
+  if (res.status === 401) window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`
+    try {
+      const body = await res.json()
+      if (body?.error) message = body.error
+    } catch {
+      // keep the status text
+    }
+    throw new Error(message)
+  }
+  return (await res.json()) as T
+}
+
+export function getOverview() {
+  return request<Overview>('/api/overview')
+}
+
+export function getRunDetail(run: string) {
+  return request<RunDetail>(`/api/overview/run?run=${encodeURIComponent(run)}`)
+}

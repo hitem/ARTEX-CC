@@ -312,6 +312,8 @@ type Traffic struct {
 	dest *destGuard
 	// scope forwards only hosts in the active engagement's scope (scopeguard.go); nil = off.
 	scope *scopeGuard
+	// tags: engagement and run of each exchange (tags.go, fork addition)
+	tags tagState
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]
@@ -821,7 +823,17 @@ func proxyCausedErr(err error) bool {
 // full-text index. Nothing is written to a per-request directory — only bodies
 // above maxInlineBody spill to the content-addressed blob store.
 func (t *Traffic) record(f *mproxy.Flow) {
-	t.recordViews(flowRequestView(f.Request), flowResponseView(f.Response), nil)
+	rq := flowRequestView(f.Request)
+	rq.client = flowClient(f) // fork: run/engagement tag (tags.go)
+	t.recordViews(rq, flowResponseView(f.Response), nil)
+}
+
+// flowClient is the IP of the client that sent the flow (fork addition, tags.go).
+func flowClient(f *mproxy.Flow) string {
+	if f == nil || f.ConnContext == nil || f.ConnContext.ClientConn == nil || f.ConnContext.ClientConn.Conn == nil {
+		return ""
+	}
+	return clientIP(f.ConnContext.ClientConn.Conn.RemoteAddr().String())
 }
 
 // requestView is the request an exchange records: what the client sent, which
@@ -837,6 +849,8 @@ type requestView struct {
 	// unavailable marks a request rewritten by a rule whose original was not
 	// kept: only its method, URL and Host are known.
 	unavailable bool
+	// client is the sending client's IP, for the run/engagement tag (fork, tags.go).
+	client string
 }
 
 // responseView is the response an exchange records: what the target answered.
@@ -945,6 +959,9 @@ VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
 	if err != nil {
 		fail("fetching rowid", err)
 		return nil
+	}
+	if err := t.writeTag(tx, id, rq.client); err != nil { // fork: tags.go
+		slog.Warn("failed to tag exchange", "host", host, "err", err)
 	}
 
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO exchange_bodies(id,req_head,req_body,req_blob,resp_head,resp_body,resp_blob)

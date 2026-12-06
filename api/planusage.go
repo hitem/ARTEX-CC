@@ -62,7 +62,7 @@ func (a *API) registerPlanUsageRoutes(mux *http.ServeMux) {
 // planUsageBearer reports whether r is a plan-usage report carrying the MCP bearer token. The
 // auth middleware lets exactly such requests through without a web session.
 func (a *API) planUsageBearer(r *http.Request) bool {
-	if a.planToken == "" || r.Method != http.MethodPost || r.URL.Path != "/api/usage/plan" {
+	if a.planToken == "" || !tokenRoute(r) { // fork: plan usage, run and activity reports (runs.go)
 		return false
 	}
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

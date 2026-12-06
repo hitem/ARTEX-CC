@@ -688,7 +688,20 @@ func cmdServe(args []string) {
 		}
 		apiOpts = append(apiOpts, api.WithRunner(runner))
 		apiOpts = append(apiOpts, api.WithWrapupChanged(func() { srv.InvalidateWrapup() }))
+		// Fork: runs and activity reports file under the MCP server's active engagement (api/runs.go).
+		apiOpts = append(apiOpts, api.WithActiveEngagement(func() (int64, int64) {
+			if srv == nil {
+				return engCfg.TaskID, engCfg.ExplorationID
+			}
+			return srv.ActiveEngagement()
+		}))
 		restAPI = api.New(s, t, engCfg.TaskID, engCfg.ExplorationID, apiOpts...)
+		// Fork: every recorded request carries its engagement and run (traffic/tags.go).
+		if t != nil {
+			if err := t.SetTagger(restAPI.TrafficTag); err != nil {
+				slog.Error("traffic tagging unavailable", "err", err)
+			}
+		}
 	}
 	changeOrigin := store.NewChangeOrigin()
 	srvOpts = append(srvOpts, mcpserver.WithNotifier(func(name string, args json.RawMessage) {
