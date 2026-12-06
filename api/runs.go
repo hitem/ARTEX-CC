@@ -8,6 +8,7 @@ package api
 //   GET  /api/runs               runs, newest first (web session)
 //   GET  /api/overview           totals and per-engagement activity and traffic (web session)
 //   GET  /api/overview/run?run=  one run: info, timeline, hosts (web session)
+//   GET  /api/overview/items     the entries behind one overview number (web session)
 //
 // The traffic tagger (traffic/tags.go) asks TrafficTag which engagement and run a client IP
 // belongs to, so every recorded request carries both.
@@ -19,6 +20,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +76,7 @@ func (a *API) registerRunRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/activity/ingest", a.handleActivityIngest)
 	mux.HandleFunc("GET /api/overview", a.handleOverview)
 	mux.HandleFunc("GET /api/overview/run", a.handleOverviewRun)
+	mux.HandleFunc("GET /api/overview/items", a.handleOverviewItems)
 }
 
 func (a *API) loadRunsLocked() {
@@ -335,6 +338,7 @@ func clip(s string, n int) string {
 type activityOverviewer interface {
 	ActivityOverview(ctx context.Context) ([]store.ActivityAgg, error)
 	ActivityByWorker(ctx context.Context, worker string, limit int) ([]tools.Activity, error)
+	ActivityItems(ctx context.Context, explorationID int64, kinds []string, tool string, limit int) ([]tools.Activity, error)
 }
 
 // OverviewEngagement is one engagement's share of the activity and traffic.
@@ -480,4 +484,87 @@ func (a *API) handleOverviewRun(w http.ResponseWriter, r *http.Request) {
 		resp["hosts"] = hosts
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// overviewKinds maps an overview number to the activity kinds behind it.
+var overviewKinds = map[string][]string{
+	"command": {"command"}, "mcp": {"mcp"}, "file_read": {"file_read"}, "file_write": {"file_write", "file_edit"},
+	"install": {"install"}, "agent": {"agent"}, "web": {"web"},
+}
+
+// OverviewItem is one entry behind an overview number, with its engagement.
+type OverviewItem struct {
+	tools.Activity
+	TaskID int64  `json:"task_id"`
+	Name   string `json:"engagement"`
+}
+
+// handleOverviewItems: ?kind=command|mcp|file_read|file_write|install|requests [&task=] [&tool=] [&limit=]
+// Requests come back as hosts per engagement; everything else as activity entries, newest first.
+func (a *API) handleOverviewItems(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	kind, tool := r.URL.Query().Get("kind"), r.URL.Query().Get("tool")
+	task, _ := strconv.ParseInt(r.URL.Query().Get("task"), 10, 64)
+	limit := parseIntParam(r, "limit", 300)
+	engs, err := a.store.ListEngagements(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	byExp, names := map[int64]int64{}, map[int64]string{}
+	var exp int64
+	for _, e := range engs {
+		byExp[e.ExplorationID], names[e.ID] = e.ID, e.Goal
+		if e.ID == task {
+			exp = e.ExplorationID
+		}
+	}
+	if task != 0 && exp == 0 {
+		writeError(w, http.StatusNotFound, "no such engagement")
+		return
+	}
+	if kind == "requests" {
+		type hostRow struct {
+			traffic.TagHost
+			TaskID int64  `json:"task_id"`
+			Name   string `json:"engagement"`
+		}
+		var out []hostRow
+		for _, e := range engs {
+			if task != 0 && e.ID != task {
+				continue
+			}
+			hosts, err := a.traffic.TaggedHosts(e.ID, "", limit)
+			if err != nil {
+				continue
+			}
+			for _, h := range hosts {
+				out = append(out, hostRow{TagHost: h, TaskID: e.ID, Name: e.Goal})
+			}
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Requests > out[j].Requests })
+		writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "hosts": out})
+		return
+	}
+	kinds, ok := overviewKinds[kind]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "kind: command, mcp, file_read, file_write, install, agent, web or requests")
+		return
+	}
+	ov, ok := a.store.(activityOverviewer)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "items": []OverviewItem{}})
+		return
+	}
+	acts, err := ov.ActivityItems(ctx, exp, kinds, tool, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]OverviewItem, 0, len(acts))
+	for _, act := range acts {
+		tid := byExp[act.ExplorationID]
+		out = append(out, OverviewItem{Activity: act, TaskID: tid, Name: names[tid]})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "items": out})
 }

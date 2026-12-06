@@ -76,6 +76,26 @@ async function request<T>(path: string): Promise<T> {
   return (await res.json()) as T
 }
 
+export type DetailKind = 'requests' | 'command' | 'mcp' | 'file_read' | 'file_write' | 'install'
+
+export interface OverviewItem extends Activity {
+  task_id: number
+  engagement: string
+}
+
+export interface OverviewItems {
+  kind: DetailKind
+  items?: OverviewItem[] | null
+  hosts?: (TagHost & { task_id: number; engagement: string })[] | null
+}
+
+export function getOverviewItems(kind: DetailKind, task?: number | null, tool?: string) {
+  const q = new URLSearchParams({ kind })
+  if (task) q.set('task', String(task))
+  if (tool) q.set('tool', tool)
+  return request<OverviewItems>(`/api/overview/items?${q}`)
+}
+
 export function getOverview() {
   return request<Overview>('/api/overview')
 }

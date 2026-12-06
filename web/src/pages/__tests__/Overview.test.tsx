@@ -17,6 +17,10 @@ vi.mock('../../lib/api/overview', () => ({
     runs: [{ run: '20261206-120000-site', task_id: 2, started: '2026-12-06T12:00:00Z', stopped: '2026-12-06T12:30:00Z',
       installs: 1, files: 4, requests: 100, hosts: 3, errors: 4 }],
   })),
+  getOverviewItems: vi.fn(async (kind: string) => kind === 'requests'
+    ? { kind, hosts: [{ host: 'www.example.com', requests: 80, errors: 2, task_id: 2, engagement: 'example.com web test' }] }
+    : { kind, items: [{ id: 9, exploration_id: 20, kind: 'install', tool: 'katana', worker: '20261206-120000-site',
+        summary: 'installed projectdiscovery/katana v1.2.3 (github)', detail: 'sha256 abc', task_id: 2, engagement: 'example.com web test' }] }),
   getRunDetail: vi.fn(async () => ({
     run: { run: '20261206-120000-site', task_id: 2, started: '2026-12-06T12:00:00Z' },
     hosts: [{ host: 'www.example.com', requests: 80, errors: 2 }],
@@ -55,5 +59,15 @@ describe('Overview', () => {
     fireEvent.click(await screen.findByText('#3 example.org recon'))
     expect(screen.getByText('All engagements', { selector: 'button' })).toBeInTheDocument()
     expect(screen.getByText(/No runs yet/)).toBeInTheDocument()
+  })
+
+  it('opens the list behind a number', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Show installs' }))
+    expect(await screen.findByText('installed projectdiscovery/katana v1.2.3 (github)')).toBeTruthy()
+    fireEvent.click(screen.getByText('installed projectdiscovery/katana v1.2.3 (github)'))
+    expect(await screen.findByText('sha256 abc')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show requests' }))
+    expect(await screen.findByText('Requests by host')).toBeTruthy()
   })
 })

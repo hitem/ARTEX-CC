@@ -133,3 +133,19 @@ func TestListActivityLimitCap(t *testing.T) {
 		t.Fatalf("ListActivity: %v", err)
 	}
 }
+
+func TestActivityItems(t *testing.T) {
+	t.Parallel()
+	s, mock := newRegexpMockStore(t)
+	cols := []string{"id", "exploration_id", "node_id", "worker", "kind", "tool", "is_error", "summary", "detail", "created_at"}
+	mock.ExpectQuery(`FROM activity\s+WHERE kind = ANY`).
+		WithArgs("file_write,file_edit", "", int64(20), 300).
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(1), int64(20), int64(0), "run-1", "file_write", "Write", false, "/work/a.md", "", "2026-12-06"))
+	got, err := s.ActivityItems(context.Background(), 20, []string{"file_write", "file_edit"}, "", 300)
+	if err != nil || len(got) != 1 || got[0].Summary != "/work/a.md" {
+		t.Fatalf("ActivityItems = %+v, %v", got, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
