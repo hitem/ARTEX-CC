@@ -64,3 +64,17 @@ func (s *Server) switchEngagementTool() tools.Tool {
 		},
 	}
 }
+
+// SwitchEngagement makes taskID the active engagement, exactly as the switch_engagement tool does
+// (fork addition: a run started in the browser switches to its own engagement, api/launch.go).
+func (s *Server) SwitchEngagement(ctx context.Context, taskID int64) error {
+	in, _ := json.Marshal(map[string]int64{"task_id": taskID})
+	res, err := s.switchEngagementTool().Run(ctx, in)
+	if err != nil {
+		return err
+	}
+	if res.IsError {
+		return fmt.Errorf("%s", res.Content)
+	}
+	return nil
+}

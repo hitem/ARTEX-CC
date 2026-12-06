@@ -703,6 +703,13 @@ func cmdServe(args []string) {
 			}
 			return srv.ActiveEngagement()
 		}))
+		// Fork: a run started in the browser makes its engagement the active one (api/launch.go).
+		apiOpts = append(apiOpts, api.WithEngagementSwitcher(func(ctx context.Context, id int64) error {
+			if srv == nil {
+				return fmt.Errorf("MCP server not ready")
+			}
+			return srv.SwitchEngagement(ctx, id)
+		}))
 		restAPI = api.New(s, t, engCfg.TaskID, engCfg.ExplorationID, apiOpts...)
 		// Fork: every recorded request carries its engagement and run (traffic/tags.go).
 		if t != nil {

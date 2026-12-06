@@ -20,6 +20,7 @@ package api
 //   POST /api/launcher/secret-update  {id, secret}: Codex refreshed its sign-in during the run
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -69,6 +70,14 @@ type launchState struct {
 	reqs     map[string]*LaunchRequest
 	token    string
 	lastPoll time.Time
+	// switchTo makes an engagement the active one (the MCP server's switch_engagement): ARTEX has
+	// one active engagement, whose scope the recording proxy enforces and whose records agents write.
+	switchTo func(ctx context.Context, taskID int64) error
+}
+
+// WithEngagementSwitcher lets a run started in the browser make its engagement the active one.
+func WithEngagementSwitcher(fn func(ctx context.Context, taskID int64) error) Option {
+	return func(a *API) { a.launch.switchTo = fn }
 }
 
 // WithLauncherToken sets the token the launcher container uses; without it no run can start.
@@ -470,6 +479,30 @@ func (a *API) handleLauncherClaim(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if next == nil {
+		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+		return
+	}
+	// One active engagement: a run for another engagement waits until the live one has ended.
+	for _, q := range a.launch.reqs {
+		if q.TaskID != next.TaskID && (q.Status == "starting" || q.Status == "running" || q.Status == "stopping") {
+			msg := fmt.Sprintf("waiting: a run of engagement #%d is live, and ARTEX has one active engagement", q.TaskID)
+			if next.Message != msg {
+				next.Message, next.Updated = msg, nowStamp()
+				a.saveLaunchesLocked()
+			}
+			writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+			return
+		}
+	}
+	if a.launch.switchTo == nil {
+		next.Status, next.Message, next.Updated = "failed", "this server cannot switch the active engagement", nowStamp()
+		a.saveLaunchesLocked()
+		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+		return
+	}
+	if err := a.launch.switchTo(r.Context(), next.TaskID); err != nil {
+		next.Status, next.Message, next.Updated = "failed", "could not make the engagement active: "+err.Error(), nowStamp()
+		a.saveLaunchesLocked()
 		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
 		return
 	}

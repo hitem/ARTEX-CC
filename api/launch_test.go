@@ -64,9 +64,13 @@ func launcherReq(t *testing.T, h http.Handler, path, body, token string) *httpte
 	return rec
 }
 
+var switched []int64
+
 func newLaunchAPI(t *testing.T, s tools.Store, token string) *API {
 	t.Helper()
-	opts := []Option{WithDataDir(t.TempDir()), WithModelKey(testModelKey)}
+	switched = nil
+	opts := []Option{WithDataDir(t.TempDir()), WithModelKey(testModelKey),
+		WithEngagementSwitcher(func(_ context.Context, id int64) error { switched = append(switched, id); return nil })}
 	if token != "" {
 		opts = append(opts, WithLauncherToken(token))
 	}
@@ -147,6 +151,9 @@ func TestLaunchQueueAndLauncher(t *testing.T) {
 	rec = launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok")
 	var job LaunchJob
 	_ = json.Unmarshal(rec.Body.Bytes(), &job)
+	if len(switched) != 1 || switched[0] != 7 {
+		t.Fatalf("the run did not make its engagement active: %v", switched)
+	}
 	if job.Action != "start" || job.Runtime != "claude" || job.Model != "claude-sonnet-5-5" || job.Instructions != "look at the login page" || job.Label != "e7-claude" {
 		t.Fatalf("claim: %s", rec.Body)
 	}
@@ -194,5 +201,36 @@ func TestLaunchLocalModelException(t *testing.T) {
 	rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok")
 	if !strings.Contains(rec.Body.String(), `"allow":"10.1.2.3:11434"`) || !strings.Contains(rec.Body.String(), `"runtime":"codex"`) {
 		t.Fatalf("local model job: %s", rec.Body)
+	}
+}
+
+type twoEngStore struct{ launchStore }
+
+func (s *twoEngStore) GetEngagement(_ context.Context, id int64) (*tools.EngagementDetail, error) {
+	if id == 7 || id == 8 {
+		return &tools.EngagementDetail{EngagementSummary: tools.EngagementSummary{ID: id, ExplorationID: id * 10}}, nil
+	}
+	return nil, nil
+}
+
+func TestLaunchOneActiveEngagement(t *testing.T) {
+	a := newLaunchAPI(t, &twoEngStore{}, "launch-tok")
+	h := a.Handler()
+	modelReq(t, h, "POST", "/api/models", `{"kind":"anthropic-api","secret":"sk-ant-api03-aaaaaaaaaaaaaaaa"}`)
+	modelReq(t, h, "POST", "/api/launch", `{"task_id":7}`)
+	var job LaunchJob
+	_ = json.Unmarshal(launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok").Body.Bytes(), &job)
+	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"running","run":"20261206-150000-e7-claude"}`, "launch-tok")
+	modelReq(t, h, "POST", "/api/launch", `{"task_id":8}`)
+	if rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok"); !strings.Contains(rec.Body.String(), `"action":"none"`) {
+		t.Fatalf("engagement 8 started while 7 was live: %s", rec.Body)
+	}
+	if list := modelReq(t, h, "GET", "/api/launch?task=8", ""); !strings.Contains(list.Body.String(), "waiting: a run of engagement #7 is live") {
+		t.Fatalf("no waiting message: %s", list.Body)
+	}
+	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"done"}`, "launch-tok")
+	rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok")
+	if !strings.Contains(rec.Body.String(), `"task_id":8`) || len(switched) != 2 || switched[1] != 8 {
+		t.Fatalf("engagement 8 did not start after 7 ended: %s %v", rec.Body, switched)
 	}
 }
