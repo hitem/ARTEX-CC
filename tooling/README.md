@@ -66,6 +66,27 @@ the workspace, the runner or netguard, process arguments, container logs, record
 (FAIL), and reports agent transcripts on the host that contain one (WARN). It reads the secrets itself and
 never prints them. The pre-push hook runs `--fork`; `update_artex.sh` runs it all after a rebuild.
 
+## Run boxes (one disposable sandbox per run)
+
+`tooling/run/run.sh` (in WSL / on the Docker host; `run.sh` without arguments prints the usage).
+Each run gets its own box (the runner image plus `install-tool`) and its own netguard firewall with
+the runner's rules. The box is unprivileged, has a writable filesystem and is deleted at `stop`
+(after `/work`, the install log and run info are copied out). Its traffic is tagged with the run on
+the Traffic and Overview pages.
+
+- **Tool installs:** `run.sh install <id> <apk|pip|npm|go|github> <name> --reason "..."`. These come
+  from official sources only, with a lookalike-name guard, and every attempt is logged. Downloads are
+  kept in the `artex-tool-cache` volume (GitHub assets checked by sha256), so a tool can still be
+  installed when its source is unreachable or gone.
+- **Agent runs:** `run.sh start <label> <task> --agent`, then `run.sh agent <id> --task "..."`. This
+  runs Claude Code inside the box with root-owned managed settings, a run token for artex (it ends
+  with the run and refuses engagement-management tools) and the activity hook. The agent asks for
+  tools with `request-install`; the host installs them with the same rules. It needs a credential
+  in `~/.config/artex-cc/claude-oauth-token` (from `claude setup-token`) or `anthropic-api-key`
+  (mode 600).
+- **Methodology library (optional):** set `ARTEX_REDCAT_DIR=<path>` in `~/.config/artex-cc/run.conf`
+  to mount a local library read-only at `/opt/redcat` in every box.
+
 ## Target-facing traffic
 
 - No tool-identifying User-Agent goes to targets: everything uses `$ARTEX_TARGET_USER_AGENT`
