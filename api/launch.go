@@ -320,9 +320,15 @@ func (a *API) handleLaunchList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"requests": out, "launcher_online": online, "launcher_configured": configured})
 }
 
-const defaultInstructions = "Test this engagement: read its goals, constraints and approved scope in artex, " +
-	"follow your rules, and record assets, facts, findings with evidence and coverage in artex. " +
-	"Stop when the goals are met or nothing useful is left to test."
+// defaultInstructions: a run without a prompt is a full pentest of the scope (the same text the
+// New engagement page fills in).
+const defaultInstructions = `Run a full penetration test of this engagement's approved scope.
+1. Recon: find the subdomains, hosts, services and technologies inside the scope.
+2. Map the attack surface: web applications, APIs, logins, exposed files and services.
+3. Test for vulnerabilities: your own ideas from what you see first, then the checklists. Prove every finding with a control request and evidence before you report it.
+4. Record assets, facts, findings (severity, affected assets, evidence) and coverage in artex as you go.
+5. Follow the rules and rate limits. Never test outside the scope.
+Stop when the goals are met or nothing useful is left to test, and end with a short summary of what was tested and found.`
 
 func clampInt(v, def, max int) int {
 	if v <= 0 {

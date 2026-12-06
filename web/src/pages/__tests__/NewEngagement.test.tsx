@@ -34,7 +34,7 @@ describe('guessScope', () => {
 })
 
 describe('NewEngagement', () => {
-  it('creates the engagement with scope, rules and credentials, then starts the run', async () => {
+  it('needs only a name and a scope: the rest is a prefilled full pentest', async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
@@ -43,7 +43,6 @@ describe('NewEngagement', () => {
       </QueryClientProvider>,
     )
     fireEvent.change(screen.getByLabelText('Name / goal'), { target: { value: 'Portal test' } })
-    fireEvent.change(screen.getByLabelText(/What should the agent do/), { target: { value: 'Test the portal login' } })
     fireEvent.change(screen.getByLabelText(/^Scope/), { target: { value: 'app.example.com\nexample.org' } })
     fireEvent.click(screen.getByRole('button', { name: /Add/ }))
     fireEvent.change(screen.getByLabelText('Domain or URL'), { target: { value: 'app.example.com' } })
@@ -55,11 +54,12 @@ describe('NewEngagement', () => {
     await waitFor(() => expect(startLaunch).toHaveBeenCalled())
     expect(createEngagement).toHaveBeenCalledWith(expect.objectContaining({
       goal: 'Portal test',
-      description: 'Test the portal login',
+      description: expect.stringContaining('Run a full penetration test'),
+      goals: ['Find exploitable vulnerabilities in the approved scope', 'Prove each finding with evidence and record it in artex'],
       scope: [{ kind: 'subdomain', value: 'app.example.com' }, { kind: 'root_domain', value: 'example.org' }],
       credentials: [{ type: 'login', domain: 'app.example.com', username: 'tester@example.com', secret: 'pw' }],
       constraints: [expect.objectContaining({ type: 'deny' })],
     }))
-    expect(startLaunch).toHaveBeenCalledWith(expect.objectContaining({ task_id: 12, instructions: 'Test the portal login', minutes: 60 }))
+    expect(startLaunch).toHaveBeenCalledWith(expect.objectContaining({ task_id: 12, instructions: expect.stringContaining('full penetration test'), minutes: 60 }))
   })
 })

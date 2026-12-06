@@ -30,6 +30,18 @@ const KINDS: { id: ScopeKind; label: string }[] = [
   { id: 'cidr', label: 'IP range' },
   { id: 'keyword', label: 'keyword' },
 ]
+// Defaults: with only a name and a scope this is a full pentest, like asking the agent for
+// "a full pentest engagement on example.com". Everything here can be changed or removed.
+export const DEFAULT_PROMPT = `Run a full penetration test of this engagement's approved scope.
+1. Recon: find the subdomains, hosts, services and technologies inside the scope.
+2. Map the attack surface: web applications, APIs, logins, exposed files and services.
+3. Test for vulnerabilities: your own ideas from what you see first, then the checklists. Prove every finding with a control request and evidence before you report it.
+4. Record assets, facts, findings (severity, affected assets, evidence) and coverage in artex as you go.
+5. Follow the rules and rate limits. Never test outside the scope.
+Stop when the goals are met or nothing useful is left to test, and end with a short summary of what was tested and found.`
+const DEFAULT_GOALS = `Find exploitable vulnerabilities in the approved scope
+Prove each finding with evidence and record it in artex`
+
 const lines = (s: string) =>
   s
     .split('\n')
@@ -40,10 +52,10 @@ export default function NewEngagement() {
   const navigate = useNavigate()
   const models = useQuery({ queryKey: ['models'], queryFn: getModels })
   const [goal, setGoal] = useState('')
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useState(DEFAULT_PROMPT)
   const [scopeText, setScopeText] = useState('')
   const [kindOverride, setKindOverride] = useState<Record<string, ScopeKind>>({})
-  const [goalsText, setGoalsText] = useState('')
+  const [goalsText, setGoalsText] = useState(DEFAULT_GOALS)
   const [denyText, setDenyText] = useState('No denial of service, no brute force, no destructive changes.')
   const [allowText, setAllowText] = useState('')
   const [creds, setCreds] = useState<CredentialEntry[]>([])
@@ -111,8 +123,8 @@ export default function NewEngagement() {
       <div>
         <h1 className="text-2xl font-semibold text-foreground">New engagement</h1>
         <p className="text-sm text-muted-foreground">
-          Only test targets you are authorized to test. The agent works inside a disposable run box and only on the
-          approved scope.
+          Only a name and a scope are needed: everything else is filled in for a full pentest and can be changed. Only test
+          targets you are authorized to test; the agent works inside a disposable run box and only on the approved scope.
         </p>
       </div>
 
@@ -126,10 +138,17 @@ export default function NewEngagement() {
             <Input id="ne-goal" value={goal} placeholder="Web application test of example.com" onChange={e => setGoal(e.target.value)} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="ne-prompt">What should the agent do? (prompt)</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="ne-prompt">What should the agent do? (prompt)</Label>
+              {prompt !== DEFAULT_PROMPT && (
+                <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setPrompt(DEFAULT_PROMPT)}>
+                  Reset to full pentest
+                </button>
+              )}
+            </div>
             <Textarea
               id="ne-prompt"
-              rows={5}
+              rows={8}
               value={prompt}
               placeholder="Test the customer portal at app.example.com: authentication, authorization between tenants, and the public API. Use the test accounts below."
               onChange={e => setPrompt(e.target.value)}
