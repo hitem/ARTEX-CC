@@ -331,7 +331,7 @@ func (a *API) handleLaunchList(w http.ResponseWriter, r *http.Request) {
 
 // defaultInstructions: a run without a prompt is a full pentest of the scope (the same text the
 // New engagement page fills in).
-const defaultInstructions = `Run a full penetration test of this engagement's approved scope, with the redcat method in /opt/redcat (read its SKILL.md and the router for this target first, as your rules describe).
+const defaultInstructions = `Run a full penetration test of this engagement's approved scope, with ARTEX's method from your rules, augmented with the redcat checklists and skills in /opt/redcat (its router for this target type).
 1. Recon: find the subdomains, hosts, services and technologies inside the scope.
 2. Map the attack surface: web applications, APIs, logins, exposed files and services.
 3. Test for vulnerabilities: your own ideas from what you see first, then the checklists. Prove every finding with a control request and evidence before you report it.
