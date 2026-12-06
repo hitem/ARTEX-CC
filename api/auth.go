@@ -115,7 +115,7 @@ func (a *API) authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if a.planUsageBearer(r) { // fork: plan-usage reports from the CLI status line
+		if a.planUsageBearer(r) || a.runIngestBearer(r) { // fork: CLI reports (planusage.go, runtoken.go)
 			next.ServeHTTP(w, r)
 			return
 		}

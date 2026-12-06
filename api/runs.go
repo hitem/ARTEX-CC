@@ -58,6 +58,7 @@ type runState struct {
 	loaded bool
 	runs   map[string]*RunInfo
 	byIP   map[string]string // live runs only
+	tokens map[string]string // run token -> run (runtoken.go); memory only
 	active func() (taskID, explorationID int64)
 }
 
@@ -144,7 +145,8 @@ func (a *API) runExploration(ctx context.Context, taskID int64) (int64, int64, e
 }
 
 type runReport struct {
-	Action   string `json:"action"` // start | stop
+	Action   string `json:"action"` // start | stop | token (new run token for a live agent run)
+	Agent    bool   `json:"agent"`  // start: issue a run token for an agent in the box
 	Run      string `json:"run"`
 	Label    string `json:"label"`
 	IP       string `json:"ip"`
@@ -168,7 +170,23 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 	a.runs.mu.Lock()
 	a.loadRunsLocked()
 	var info RunInfo
+	token := ""
 	switch in.Action {
+	case "token":
+		cur := a.runs.runs[in.Run]
+		if cur == nil || cur.Stopped != "" {
+			a.runs.mu.Unlock()
+			writeError(w, http.StatusNotFound, "no live run "+in.Run)
+			return
+		}
+		tok, err := a.issueRunTokenLocked(in.Run)
+		a.runs.mu.Unlock()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"run": cur.Run, "token": tok})
+		return
 	case "start":
 		ip := ""
 		if p := net.ParseIP(strings.TrimSpace(in.IP)); p != nil {
@@ -189,6 +207,15 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 		if ip != "" {
 			a.runs.byIP[ip] = in.Run
 		}
+		if in.Agent {
+			tok, err := a.issueRunTokenLocked(in.Run)
+			if err != nil {
+				a.runs.mu.Unlock()
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			token = tok
+		}
 	case "stop":
 		cur := a.runs.runs[in.Run]
 		if cur == nil {
@@ -200,6 +227,7 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 		if a.runs.byIP[cur.IP] == in.Run {
 			delete(a.runs.byIP, cur.IP)
 		}
+		a.revokeRunTokensLocked(in.Run)
 		info = *cur
 	default:
 		a.runs.mu.Unlock()
@@ -223,6 +251,13 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = a.store.LogActivity(r.Context(), exp, tools.ActivityEntry{
 			Worker: info.Run, Kind: "run", Tool: "run.sh", Summary: summary, Detail: clip(in.Note, 2000)})
+	}
+	if token != "" {
+		writeJSON(w, http.StatusOK, struct {
+			RunInfo
+			Token string `json:"token"`
+		}{info, token})
+		return
 	}
 	writeJSON(w, http.StatusOK, info)
 }
@@ -269,6 +304,10 @@ func (a *API) handleActivityIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Tool != "" && !toolRE.MatchString(in.Tool) {
 		in.Tool = "other"
+	}
+	// A run token files activity only under its own run and engagement (runtoken.go).
+	if run, ok := a.RunForToken(r.Header.Get("Authorization")); ok {
+		in.Worker, in.TaskID = run.Run, run.TaskID
 	}
 	_, exp, err := a.runExploration(r.Context(), in.TaskID)
 	if err != nil || exp <= 0 {

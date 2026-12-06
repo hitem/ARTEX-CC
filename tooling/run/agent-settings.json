@@ -1,0 +1,47 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "TodoWrite",
+      "WebSearch",
+      "mcp__artex"
+    ],
+    "deny": [
+      "WebFetch",
+      "Read(//etc/artex-agent/**)",
+      "Edit(//etc/**)",
+      "Write(//etc/**)",
+      "mcp__artex__capture_command_output",
+      "mcp__artex__create_engagement",
+      "mcp__artex__update_engagement",
+      "mcp__artex__delete_engagement",
+      "mcp__artex__switch_engagement",
+      "mcp__artex__import_engagement",
+      "mcp__artex__export_engagement",
+      "mcp__artex__traffic_clear",
+      "mcp__artex__request_wrapup",
+      "mcp__artex__clear_wrapup"
+    ]
+  },
+  "allowManagedPermissionRulesOnly": true,
+  "allowManagedHooksOnly": true,
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I /opt/run/artex_activity_hook.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

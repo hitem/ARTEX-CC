@@ -24,6 +24,9 @@ import argparse, difflib, hashlib, io, json, os, platform, re, shutil, ssl, subp
 import tarfile, tempfile, time, urllib.request, zipfile
 
 LOG = "/var/log/artex-run/installs.jsonl"
+# Local cache of everything downloaded (a Docker volume shared by all run boxes, writable by root
+# only): later runs reuse it, and when a source is unreachable or gone the cached copy is used.
+CACHE = "/var/cache/artex-tools"
 TOOLS = "/opt/tools"
 BIN = TOOLS + "/bin"
 HOME = "/home/runner"
@@ -128,6 +131,18 @@ def fetch(url, e, accept=None):
         return r.read()
 
 
+def cache_dir(*parts):
+    d = os.path.join(CACHE, *parts)
+    os.makedirs(d, exist_ok=True)
+    for x in [CACHE] + [os.path.join(CACHE, *parts[:i + 1]) for i in range(len(parts))]:
+        os.chmod(x, 0o755)
+    return d
+
+
+def offline_note(ex):
+    return "from the local cache (source unreachable: %s)" % str(ex).splitlines()[-1][-200:]
+
+
 def lookalike(name, known):
     if name in known:
         return None
@@ -149,9 +164,19 @@ def link_new(before, src_dir):
 
 
 def do_apk(name, ver, e):
-    run(["apk", "add", "--no-cache", name + ("=" + ver if ver else "")], e)
+    # apk keeps every package it downloads in /etc/apk/cache -> the shared cache volume.
+    if not os.path.islink("/etc/apk/cache"):
+        shutil.rmtree("/etc/apk/cache", ignore_errors=True)
+        os.symlink(cache_dir("apk"), "/etc/apk/cache")
+    spec = name + ("=" + ver if ver else "")
+    source = "Alpine package repository (signed; kept in the local cache)"
+    try:
+        run(["apk", "add", spec], e)
+    except RuntimeError as ex:
+        run(["apk", "add", "--no-network", spec], e)
+        source = "Alpine package (signed) " + offline_note(ex)
     out = run(["apk", "list", "--installed", name], e).split()
-    return {"version": out[0] if out else "?", "source": "Alpine package repository (signed)"}
+    return {"version": out[0] if out else "?", "source": source}
 
 
 def do_pip(name, ver, e):
@@ -160,12 +185,22 @@ def do_pip(name, ver, e):
         run([sys.executable, "-m", "venv", "--system-site-packages", venv], e)
     before = set(os.listdir(venv + "/bin"))
     spec = name + ("==" + ver if ver else "")
-    source = "PyPI (wheels only)"
+    wheels = cache_dir("pip")
+    source = "PyPI (wheels only; kept in the local cache)"
     try:
-        run([venv + "/bin/pip", "install", "--only-binary=:all:", "--no-cache-dir", spec], e)
+        # Download into the cache first, then install from the cache only.
+        run([venv + "/bin/pip", "download", "--only-binary=:all:", "--no-cache-dir", "-d", wheels, spec], e)
+        run([venv + "/bin/pip", "install", "--no-index", "--no-cache-dir", "--find-links", wheels, spec], e)
     except RuntimeError as ex:
         if "No matching distribution" not in str(ex) and "from versions: none" not in str(ex):
-            raise
+            try:  # source unreachable: what the cache has
+                run([venv + "/bin/pip", "install", "--no-index", "--no-cache-dir", "--find-links", wheels, spec], e)
+            except RuntimeError:
+                raise ex
+            source = "PyPI wheels " + offline_note(ex)
+            show = run([venv + "/bin/pip", "show", name], e)
+            v = re.search(r"^Version: (.+)$", show, re.M)
+            return {"version": v.group(1) if v else "?", "source": source, "files": link_new(before, venv + "/bin")}
         # Source-only package: build its wheels as an unprivileged throwaway user (nobody), so
         # its build code never runs as root; then root installs only the built wheels, offline.
         wdir = tempfile.mkdtemp(prefix="whl-", dir="/tmp")
@@ -185,6 +220,9 @@ def do_pip(name, ver, e):
         if p.returncode != 0:
             raise RuntimeError("pip wheel (unprivileged build) failed: " + (p.stdout + p.stderr)[-1500:])
         run([venv + "/bin/pip", "install", "--no-index", "--no-cache-dir", "--find-links", wdir + "/wheels", spec], e)
+        for w in os.listdir(wdir + "/wheels"):  # keep the built wheels for later runs
+            shutil.copy(os.path.join(wdir, "wheels", w), os.path.join(wheels, w))
+            os.chmod(os.path.join(wheels, w), 0o644)
         shutil.rmtree(wdir, ignore_errors=True)
         source = "PyPI (source package, built as an unprivileged user, installed as wheels)"
     show = run([venv + "/bin/pip", "show", name], e)
@@ -195,11 +233,18 @@ def do_pip(name, ver, e):
 
 def do_npm(name, ver, e):
     before = set(os.listdir(BIN))
-    run(["npm", "install", "-g", "--prefix", TOOLS, "--ignore-scripts", "--no-audit", "--no-fund",
-         name + ("@" + ver if ver else "")], e)
+    e = dict(e, npm_config_cache=cache_dir("npm"))
+    cmd = ["npm", "install", "-g", "--prefix", TOOLS, "--ignore-scripts", "--no-audit", "--no-fund",
+           name + ("@" + ver if ver else "")]
+    source = "npm registry (install scripts off; kept in the local cache)"
+    try:
+        run(cmd, e)
+    except RuntimeError as ex:
+        run(cmd + ["--offline"], e)
+        source = "npm package " + offline_note(ex)
     out = run(["npm", "ls", "-g", "--prefix", TOOLS, "--depth=0", "--json"], e)
     v = json.loads(out).get("dependencies", {}).get(name, {}).get("version", "?")
-    return {"version": v, "source": "npm registry (install scripts off)",
+    return {"version": v, "source": source,
             "files": sorted(set(os.listdir(BIN)) - before)}
 
 
@@ -209,11 +254,17 @@ def do_go(mod, ver, e):
         run(["apk", "add", "--no-cache", "go"], e)
         extra = "go toolchain from the Alpine repository"
     e = dict(e, GOBIN=BIN, GOPATH=TOOLS + "/go", GOCACHE="/tmp/go-cache", GOTOOLCHAIN="local",
-             CGO_ENABLED="0", GOFLAGS="-trimpath")
+             CGO_ENABLED="0", GOFLAGS="-trimpath", GOMODCACHE=cache_dir("go-mod"))
     before = set(os.listdir(BIN))
-    run(["go", "install", mod + "@" + (ver or "latest")], e)
-    r = {"version": ver or "latest", "source": "Go module proxy (proxy.golang.org, checksum database)",
-         "files": sorted(set(os.listdir(BIN)) - before)}
+    source = "Go module proxy (proxy.golang.org, checksum database; modules kept in the local cache)"
+    try:
+        run(["go", "install", mod + "@" + (ver or "latest")], e)
+    except RuntimeError as ex:
+        if not ver:
+            raise  # "latest" cannot be resolved offline; ask for a cached version explicitly
+        run(["go", "install", mod + "@" + ver], dict(e, GOPROXY="off", GOFLAGS="-trimpath -mod=mod"))
+        source = "Go modules " + offline_note(ex)
+    r = {"version": ver or "latest", "source": source, "files": sorted(set(os.listdir(BIN)) - before)}
     if extra:
         r["dependency"] = extra
     return r
@@ -286,7 +337,33 @@ def install_bins(blob, name):
     return files
 
 
+def github_cached(repo, ver, ex):
+    """Install a release asset from the cache (verified against its stored sha256)."""
+    base = os.path.join(CACHE, "github", repo.replace("/", "__"))
+    tags = [ver] if ver else sorted(os.listdir(base), key=lambda t: os.path.getmtime(os.path.join(base, t)),
+                                     reverse=True) if os.path.isdir(base) else []
+    for tag in tags:
+        d = os.path.join(base, tag)
+        try:
+            meta = json.load(open(os.path.join(d, "meta.json")))
+            blob = open(os.path.join(d, meta["asset"]), "rb").read()
+        except (OSError, KeyError, ValueError):
+            continue
+        if hashlib.sha256(blob).hexdigest() != meta.get("sha256"):
+            raise RuntimeError("cached %s %s does not match its stored checksum" % (repo, tag))
+        return {"version": tag, "source": meta.get("url", "") + " " + offline_note(ex), "sha256": meta["sha256"],
+                "checksum": meta.get("checksum", "") + " (at download)", "files": install_bins(blob, meta["asset"].lower())}
+    raise ex
+
+
 def do_github(repo, ver, e):
+    try:
+        return github_online(repo, ver, e)
+    except (OSError, ValueError) as ex:  # network errors and unreadable answers: try the cache
+        return github_cached(repo, ver, ex)
+
+
+def github_online(repo, ver, e):
     api = "https://api.github.com/repos/%s/releases/%s" % (repo, "tags/" + ver if ver else "latest")
     rel = json.loads(fetch(api, e, "application/vnd.github+json"))
     assets = rel.get("assets", [])
@@ -305,8 +382,18 @@ def do_github(repo, ver, e):
         verified = "verified against " + sumfile
     else:
         verified = "no checksum published by the project"
-    return {"version": rel.get("tag_name", "?"), "source": url, "sha256": digest,
-            "checksum": verified, "files": install_bins(blob, a["name"].lower())}
+    files = install_bins(blob, a["name"].lower())
+    tag = rel.get("tag_name", "?")
+    if re.fullmatch(r"[A-Za-z0-9._+-]{1,60}", tag):  # keep the asset for later runs
+        d = cache_dir("github", repo.replace("/", "__"), tag)
+        with open(os.path.join(d, a["name"]), "wb") as f:
+            f.write(blob)
+        with open(os.path.join(d, "meta.json"), "w") as f:
+            json.dump({"asset": a["name"], "sha256": digest, "url": url, "checksum": verified}, f)
+        for x in os.listdir(d):
+            os.chmod(os.path.join(d, x), 0o644)
+    return {"version": tag, "source": url + " (kept in the local cache)", "sha256": digest,
+            "checksum": verified, "files": files}
 
 
 def main():

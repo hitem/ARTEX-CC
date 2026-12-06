@@ -16,6 +16,15 @@
 #   run.sh discard <id>                   delete the box and its firewall without collecting anything
 #   run.sh list                           live runs
 #
+# Agent runs (Claude Code inside the run box; start the run with --agent):
+#   run.sh agent <id> --task "..." | --task-file F | --interactive  [--max-turns N] [--model M]
+#   run.sh agent-log <id> [lines]         what the agent did (transcript in /work/agent/)
+#   run.sh agent-token <id>               new run token, e.g. after an artex restart
+# The agent's Claude credential comes from ~/.config/artex-cc/claude-oauth-token (from
+# `claude setup-token`) or ~/.config/artex-cc/anthropic-api-key. Inside the box it uses a run
+# token for artex (only while the run lives, no tools outside the engagement), asks for tools with
+# request-install, and its rules are /etc/artex-agent/rules.md (from tooling/run/agent-rules.md).
+#
 # A run box is the shared runner's image plus install-tool: same tools, same proxy setup (every
 # proxy-aware tool goes through the artex recording proxy), same firewall rules, but its own
 # network namespace and a writable filesystem that is deleted with the box. Exit choice stays in
@@ -30,6 +39,10 @@ NETWORK="${ARTEX_RUN_NETWORK:-artex-cc_default}"
 VOLUME="${ARTEX_RUN_VOLUME:-artex-cc_data}"
 UID_TOOL=10002
 ARTEX_API="${ARTEX_API:-http://localhost:9400}"
+# Machine-specific settings (not in the repository): ARTEX_REDCAT_DIR (a local methodology/skill
+# library, mounted read-only at /opt/redcat), ARTEX_TOOL_CACHE (volume for install-tool's cache).
+[ -r "$HOME/.config/artex-cc/run.conf" ] && . "$HOME/.config/artex-cc/run.conf"
+TOOL_CACHE="${ARTEX_TOOL_CACHE:-artex-tool-cache}"
 
 die() { echo "run: $*" >&2; exit 1; }
 box() { echo "artex-run-$1"; }
@@ -52,18 +65,19 @@ to_local_path() {  # accept Windows paths (<drive>:\x\y) as well
 
 # Report to artex (runs and installs for the dashboard's Overview). The MCP token is read from
 # the clone's .env and passed in a temporary header file, never on the command line.
-api_post() {  # $1 = path, $2 = JSON body
-  local tok hdr code
+api_call() {  # $1 = path, $2 = JSON body; prints the answer body; returns 1 unless HTTP 200
+  local tok hdr code body
   tok="$(sed -n 's/^ARTEX_MCP_TOKEN=//p' "$CLONE/.env" 2>/dev/null | tail -1)"
-  [ -n "$tok" ] || { echo "run: [!] no ARTEX_MCP_TOKEN in $CLONE/.env; not reported to artex" >&2; return 0; }
-  hdr="$(mktemp)"; chmod 600 "$hdr"
+  [ -n "$tok" ] || { echo "run: [!] no ARTEX_MCP_TOKEN in $CLONE/.env; not reported to artex" >&2; return 1; }
+  hdr="$(mktemp)"; chmod 600 "$hdr"; body="$(mktemp)"; chmod 600 "$body"
   printf 'Authorization: Bearer %s\n' "$tok" > "$hdr"
-  code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H @"$hdr" -H 'Content-Type: application/json' \
+  code="$(curl -s -m 10 -o "$body" -w '%{http_code}' -H @"$hdr" -H 'Content-Type: application/json' \
     --data-binary "$2" "$ARTEX_API$1" 2>/dev/null || true)"
-  rm -f "$hdr"
-  [ "$code" = 200 ] || echo "run: [!] artex did not take the report ($1: HTTP ${code:-none})" >&2
+  cat "$body"; rm -f "$hdr" "$body"
+  [ "$code" = 200 ] || { echo "run: [!] artex did not take the report ($1: HTTP ${code:-none})" >&2; return 1; }
 }
-json() { python3 -c 'import json,sys; a=sys.argv[1:]; print(json.dumps({a[i]: (int(a[i+1]) if a[i+1].isdigit() and a[i] in ("task_id","installs","files") else a[i+1]) for i in range(0,len(a),2)}))' "$@"; }
+api_post() { api_call "$@" >/dev/null || true; }
+json() { python3 -c 'import json,sys; a=sys.argv[1:]; print(json.dumps({a[i]: (int(a[i+1]) if a[i+1].isdigit() and a[i] in ("task_id","installs","files") else a[i+1] == "true" if a[i] == "agent" else a[i+1]) for i in range(0,len(a),2)}))' "$@"; }
 report_install() {  # last install-tool record of run $1 -> artex activity
   local id="$1" line
   line="$(docker exec "$(box "$id")" sh -c 'tail -1 /var/log/artex-run/installs.jsonl 2>/dev/null')" || return 0
@@ -88,13 +102,14 @@ task_of() {  # engagement label of a run, as a task id when it is a number
 
 cmd_build() {
   docker image inspect artex-cc:local >/dev/null 2>&1 || die "artex-cc:local missing: build the stack first"
-  docker build -t "$IMAGE" "$HERE"
+  docker build -t "$IMAGE" -f "$HERE/Dockerfile" "$CLONE/tooling"
 }
 
 cmd_start() {
-  local pos=() minutes="" maxcmd="" out="$HOME/artex-runs"
+  local pos=() minutes="" maxcmd="" out="$HOME/artex-runs" agent=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --agent) agent=1; shift ;;
       --minutes) minutes="${2:-}"; shift 2 ;;
       --max-commands) maxcmd="${2:-}"; shift 2 ;;
       --out) out="${2:-}"; shift 2 ;;
@@ -112,9 +127,10 @@ cmd_start() {
   local started; started="$(date -Iseconds)"
   local deadline=""; [ -n "$minutes" ] && deadline="$(date -Iseconds -d "+$minutes minutes")"
   local labels=(--label "artex.run=$id" --label "artex.run.engagement=$eng" --label "artex.run.started=$started"
-    --label "artex.run.deadline=$deadline" --label "artex.run.max-commands=$maxcmd")
+    --label "artex.run.deadline=$deadline" --label "artex.run.max-commands=$maxcmd" --label "artex.run.agent=$agent")
+  local ports=(); [ -n "$agent" ] && ports=(-e NETGUARD_PORTS=9400)   # agent: artex MCP endpoint too
 
-  docker run -d --name "$(net "$id")" "${labels[@]}" --label artex.run.role=netguard \
+  docker run -d --name "$(net "$id")" "${labels[@]}" --label artex.run.role=netguard "${ports[@]}" \
     --network "$NETWORK" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
     --read-only --tmpfs /run --sysctl net.ipv6.conf.all.disable_ipv6=1 \
     "$NETIMAGE" >/dev/null
@@ -125,7 +141,11 @@ cmd_start() {
   done
 
   local ca=/home/runner/ca-bundle.pem  # leakcheck:allow (container path)
-  docker run -d --name "$(box "$id")" "${labels[@]}" --label artex.run.role=box \
+  local extra=(--mount "type=volume,src=$TOOL_CACHE,dst=/var/cache/artex-tools")
+  if [ -n "${ARTEX_REDCAT_DIR:-}" ] && [ -d "$ARTEX_REDCAT_DIR" ]; then
+    extra+=(--mount "type=bind,src=$ARTEX_REDCAT_DIR,dst=/opt/redcat,readonly")
+  fi
+  docker run -d --name "$(box "$id")" "${labels[@]}" --label artex.run.role=box "${extra[@]}" \
     --network "container:$(net "$id")" --user "$UID_TOOL:$UID_TOOL" --init \
     --cap-drop ALL --cap-add NET_RAW \
     --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --cap-add SETUID --cap-add SETGID \
@@ -144,8 +164,14 @@ cmd_start() {
     sleep 1
   done
   local ip; ip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$NETWORK\"}}{{.IPAddress}}{{end}}" "$(net "$id")")"
-  api_post /api/runs "$(json action start run "$id" label "$label" ip "$ip" task_id "$(task_of "$id")" \
-    note "${minutes:+time limit ${minutes}m}${maxcmd:+ command limit $maxcmd}")"
+  local answer
+  answer="$(api_call /api/runs "$(json action start run "$id" label "$label" ip "$ip" task_id "$(task_of "$id")" \
+    agent "${agent:+true}" note "${minutes:+time limit ${minutes}m}${maxcmd:+ command limit $maxcmd}${agent:+ agent}")" || true)"
+  if [ -n "$agent" ]; then
+    python3 -c 'import json,sys; t=json.loads(sys.stdin.read() or "{}").get("token",""); print(t)' <<<"$answer" | setup_agent "$id" \
+      || { remove_run "$id"; die "could not set up the agent (no run token from artex?)"; }
+    setsid nohup bash "$HERE/run.sh" _agentd "$id" >/dev/null 2>&1 < /dev/null &
+  fi
   if [ -n "$minutes" ]; then
     # Watchdog: collects and deletes the run when the time is up (unless it was stopped before).
     setsid nohup bash "$HERE/run.sh" _watch "$id" "$deadline" "$out" >/dev/null 2>&1 < /dev/null &
@@ -153,6 +179,135 @@ cmd_start() {
   echo "$id"
   echo "run: started run $id (engagement: ${eng:-not set}${minutes:+, stops at $deadline}${maxcmd:+, max $maxcmd commands})." \
     "Use: run.sh exec $id <command>; stop with run.sh stop $id <run folder>" >&2
+}
+
+setup_agent() {  # $1 = run; the run token on stdin (never on a command line)
+  local id="$1" b; b="$(box "$1")"
+  docker exec -i -u 0 -e TASK="$(task_of "$id")" "$b" sh -c '
+    set -e
+    umask 077
+    read -r tok
+    case "$tok" in artexrun_*) ;; *) echo "no run token" >&2; exit 1 ;; esac
+    printf "%s" "$tok" > /etc/artex-agent/run-token
+    printf "{\"mcpServers\":{\"artex\":{\"type\":\"http\",\"url\":\"http://artex:9400/mcp\",\"headers\":{\"Authorization\":\"Bearer %s\"}}}}\n" "$tok" > /etc/artex-agent/mcp.json
+    chown 10002:10002 /etc/artex-agent/run-token /etc/artex-agent/mcp.json
+    sed -e "s/{{RUN}}/$ARTEX_RUN_ID/g" -e "s/{{TASK}}/${TASK:-the active engagement}/g" /opt/run/agent-rules.md > /etc/artex-agent/rules.md
+    mkdir -p /etc/claude-code
+    chmod 755 /etc/claude-code   # the agent must be able to read its managed settings (umask 077 above)
+    cp /opt/run/agent-settings.json /etc/claude-code/managed-settings.json
+    chmod 644 /etc/artex-agent/rules.md /etc/claude-code/managed-settings.json
+    mkdir -p /work/agent /work/.artex/install-queue && chown -R 10002:10002 /work/agent /work/.artex'
+}
+
+claude_auth() {  # exports the agent's Claude credential from ~/.config/artex-cc (never printed)
+  local d="$HOME/.config/artex-cc"
+  if [ -r "$d/claude-oauth-token" ]; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(tr -d '\r\n' < "$d/claude-oauth-token")"; export CLAUDE_CODE_OAUTH_TOKEN
+    echo CLAUDE_CODE_OAUTH_TOKEN
+  elif [ -r "$d/anthropic-api-key" ]; then
+    ANTHROPIC_API_KEY="$(tr -d '\r\n' < "$d/anthropic-api-key")"; export ANTHROPIC_API_KEY
+    echo ANTHROPIC_API_KEY
+  else
+    die "no Claude credential: save the output of 'claude setup-token' in $d/claude-oauth-token (chmod 600)"
+  fi
+}
+
+cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive) [--max-turns N] [--model M]
+  local id="${1:-}"; need_run "$id"; shift
+  local b; b="$(box "$id")"
+  [ "$(docker inspect -f '{{index .Config.Labels "artex.run.agent"}}' "$b")" = 1 ] || die "run $id was not started with --agent"
+  local task="" interactive="" maxturns="" model=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --task) task="${2:-}"; shift 2 ;;
+      --task-file) task="$(cat "$(to_local_path "${2:-}")")" || die "cannot read ${2:-}"; shift 2 ;;
+      --interactive) interactive=1; shift ;;
+      --max-turns) maxturns="${2:-}"; shift 2 ;;
+      --model) model="${2:-}"; shift 2 ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
+  [ -n "$task" ] || [ -n "$interactive" ] || die "give --task, --task-file or --interactive"
+  local cred; cred="$(claude_auth)" || exit 1
+  claude_auth >/dev/null
+  if [ -n "$task" ]; then
+    printf '%s\n' "$task" | docker exec -i -u "$UID_TOOL:$UID_TOOL" "$b" sh -c 'cat > /work/.artex/task.md'
+  fi
+  local args="--permission-mode bypassPermissions --mcp-config /etc/artex-agent/mcp.json --strict-mcp-config"
+  [ -n "$model" ] && args="$args --model $model"
+  local inner='export ARTEX_MCP_TOKEN="$(cat /etc/artex-agent/run-token)" ARTEX_MCP_URL=http://artex:9400/mcp ARTEX_AGENT_NAME=claude-in-run;
+    exec claude '"$args"' --append-system-prompt "$(cat /etc/artex-agent/rules.md)"'
+  api_post /api/activity/ingest "$(json task_id "$(task_of "$id")" worker "$id" kind agent tool claude \
+    summary "agent started in run $id${interactive:+ (interactive)}" detail "${task:0:2000}")"
+  if [ -n "$interactive" ]; then
+    docker exec -it -u "$UID_TOOL:$UID_TOOL" -w /work -e "$cred" "$b" sh -c "$inner"
+  else
+    case "$maxturns" in ''|*[!0-9]*) [ -z "$maxturns" ] || die "--max-turns needs a number" ;; esac
+    docker exec -d -u "$UID_TOOL:$UID_TOOL" -w /work -e "$cred" "$b" sh -c \
+      "$inner -p \"\$(cat /work/.artex/task.md)\" --output-format stream-json --verbose ${maxturns:+--max-turns $maxturns} \
+       > /work/agent/transcript.jsonl 2> /work/agent/stderr.log"
+    echo "run: agent started in run $id; follow it with run.sh agent-log $id"
+  fi
+}
+
+cmd_agent_log() {  # run.sh agent-log <id> [lines]
+  local id="${1:-}"; need_run "$id"
+  docker exec "$(box "$id")" sh -c 'cat /work/agent/transcript.jsonl 2>/dev/null' | python3 -c '
+import json, sys
+n = int(sys.argv[1])
+out = []
+for line in sys.stdin:
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if e.get("type") == "assistant":
+        for c in e.get("message", {}).get("content", []):
+            if c.get("type") == "text" and c.get("text", "").strip():
+                out.append("agent: " + c["text"].strip().replace("\n", " ")[:300])
+            elif c.get("type") == "tool_use":
+                inp = c.get("input", {})
+                what = inp.get("command") or inp.get("file_path") or ", ".join(sorted(inp))[:120]
+                out.append("  tool %s: %s" % (c.get("name"), str(what).replace("\n", " ")[:200]))
+    elif e.get("type") == "result":
+        out.append("result: %s, %s turns, %.1f min%s" % (e.get("subtype"), e.get("num_turns"),
+                   (e.get("duration_ms") or 0) / 60000, ", error" if e.get("is_error") else ""))
+print("\n".join(out[-n:]) or "no transcript yet (agent not started, or still starting)")
+' "${2:-40}"
+  docker exec "$(box "$id")" sh -c 'tail -3 /work/agent/stderr.log 2>/dev/null' | sed 's/^/stderr: /'
+}
+
+cmd_agent_token() {  # run.sh agent-token <id>: new run token (e.g. after an artex restart)
+  local id="${1:-}"; need_run "$id"
+  local answer; answer="$(api_call /api/runs "$(json action token run "$id")")" || die "artex refused a new token"
+  python3 -c 'import json,sys; print(json.loads(sys.stdin.read()).get("token",""))' <<<"$answer" | setup_agent "$id"
+  echo "run: new run token installed in run $id"
+}
+
+cmd_agentd() {  # internal: passes the agent's install requests to install-tool, until the run ends
+  local id="$1" b; b="$(box "$1")"
+  while docker inspect "$b" >/dev/null 2>&1; do
+    local f
+    for f in $(docker exec "$b" sh -c 'ls /work/.artex/install-queue/*.json 2>/dev/null'); do
+      local req; req="$(docker exec -u 0 "$b" cat "$f" 2>/dev/null)" || continue
+      docker exec -u 0 "$b" rm -f "$f"
+      local rid args
+      rid="$(python3 -c 'import json,sys,re; r=json.loads(sys.stdin.read()); i=str(r.get("id","")); print(i if re.fullmatch(r"[0-9A-Za-z-]{1,40}", i) else "")' <<<"$req" 2>/dev/null)"
+      [ -n "$rid" ] || continue
+      mapfile -t args < <(python3 -c '
+import json, sys
+r = json.loads(sys.stdin.read())
+print(str(r.get("manager", ""))); print(str(r.get("name", ""))); print("--reason"); print(str(r.get("reason", "")) or "agent request")
+if r.get("version"): print("--version"); print(str(r["version"]))
+if r.get("confirm_name") is True: print("--confirm-name")
+' <<<"$req")
+      local output rc=0
+      output="$(cmd_install "$id" "${args[@]}" 2>&1)" || rc=$?
+      python3 -c 'import json,sys; print(json.dumps({"rc": int(sys.argv[1]), "output": sys.stdin.read()}))' "$rc" <<<"$output" |
+        docker exec -i -u 0 "$b" sh -c "cat > /var/log/artex-run/install-results/$rid.json; chmod 644 /var/log/artex-run/install-results/$rid.json"
+    done
+    sleep 3
+  done
 }
 
 cmd_watch() {  # internal: $1 = run, $2 = deadline, $3 = run folder
@@ -284,5 +439,9 @@ case "${1:-}" in
   discard) shift; cmd_discard "$@" ;;
   list) shift; cmd_list ;;
   _watch) shift; mkdir -p "$HOME/artex-runs"; cmd_watch "$@" ;;
-  *) sed -n '2,20p' "$0"; exit 1 ;;
+  _agentd) shift; cmd_agentd "$@" ;;
+  agent) shift; cmd_agent "$@" ;;
+  agent-log) shift; cmd_agent_log "$@" ;;
+  agent-token) shift; cmd_agent_token "$@" ;;
+  *) sed -n '2,31p' "$0"; exit 1 ;;
 esac

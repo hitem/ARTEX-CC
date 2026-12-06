@@ -764,7 +764,8 @@ func cmdServe(args []string) {
 			os.Exit(1)
 		}
 	} else if *webUI {
-		mcpHandler := webMCPHandler(srv, mcpToken, webIdentity)
+		// Fork: agents in run boxes use run tokens, gated to the engagement's tools (api/runtoken.go).
+		mcpHandler := restAPI.RunMCPGate(mcpToken, webMCPHandler(srv, mcpToken, webIdentity))
 		handler := loopbackHostOnly(hosts)(webHandler(mcpHandler, restAPI.Handler(), restAPI.RunnerHookHandler()))
 		httpServer := &http.Server{Addr: *listen, Handler: handler}
 		setupToken, err := restAPI.IssueSetupToken()
