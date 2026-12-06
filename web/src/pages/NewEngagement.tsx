@@ -32,7 +32,7 @@ const KINDS: { id: ScopeKind; label: string }[] = [
 ]
 // Defaults: with only a name and a scope this is a full pentest, like asking the agent for
 // "a full pentest engagement on example.com". Everything here can be changed or removed.
-export const DEFAULT_PROMPT = `Run a full penetration test of this engagement's approved scope.
+export const DEFAULT_PROMPT = `Run a full penetration test of this engagement's approved scope, with the redcat method in /opt/redcat (read its SKILL.md and the router for this target first, as your rules describe).
 1. Recon: find the subdomains, hosts, services and technologies inside the scope.
 2. Map the attack surface: web applications, APIs, logins, exposed files and services.
 3. Test for vulnerabilities: your own ideas from what you see first, then the checklists. Prove every finding with a control request and evidence before you report it.
