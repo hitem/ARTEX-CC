@@ -23,6 +23,7 @@ const Commands = lazy(() => import('./pages/Commands'))
 const Usage = lazy(() => import('./pages/Usage'))
 const Overview = lazy(() => import('./pages/Overview')) // fork: all engagements
 const Models = lazy(() => import('./pages/Models')) // fork: model sign-ins and keys
+const NewEngagement = lazy(() => import('./pages/NewEngagement')) // fork: guided start
 const Workspace = lazy(() => import('./pages/Workspace'))
 const Graph = lazy(() => import('./pages/Graph'))
 const Findings = lazy(() => import('./pages/Findings'))
@@ -128,6 +129,7 @@ function MainLayout() {
                 <Route path="/usage" element={<Usage />} />
                 <Route path="/overview" element={<Overview />} />
                 <Route path="/models" element={<Models />} />
+                <Route path="/engagements/new" element={<NewEngagement />} />
                 <Route path="/workspace" element={<Workspace />} />
                 <Route path="/logs" element={<Logs />} />
                 <Route path="/search" element={<Search />} />

@@ -27,6 +27,19 @@ for port in 8788 ${NETGUARD_PORTS:-}; do
   iptables -A OUTPUT -d "$SUBNET" -p tcp --dport "$port" -j ACCEPT
 done
 
+# NETGUARD_ALLOW: the one private ip:port of a local model an agent run uses (Models page, set by
+# tooling/run/run.sh start --allow). Never an address on the compose network (artex, postgres, the
+# egress exits), never this namespace's loopback.
+if [ -n "${NETGUARD_ALLOW:-}" ]; then
+  aip="${NETGUARD_ALLOW%:*}"; aport="${NETGUARD_ALLOW##*:}"
+  echo "$aip" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || { echo "netguard: bad NETGUARD_ALLOW address" >&2; exit 1; }
+  case "$aport" in *[!0-9]*|"") echo "netguard: bad NETGUARD_ALLOW port" >&2; exit 1 ;; esac
+  case "$aip" in 127.*|0.*) echo "netguard: NETGUARD_ALLOW may not be loopback" >&2; exit 1 ;; esac
+  if ip -4 route get "$aip" | grep -q " dev eth0 src " && ! ip -4 route get "$aip" | grep -q " via "; then
+    echo "netguard: NETGUARD_ALLOW $aip is on the compose network; refused" >&2; exit 1
+  fi
+  iptables -A OUTPUT -d "$aip" -p tcp --dport "$aport" -j ACCEPT
+fi
 # Never: our own side and non-public ranges.
 NONPUBLIC="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12"
 NONPUBLIC="$NONPUBLIC 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.18.0.0/15"  # leakcheck:allow (reserved ranges)
@@ -36,7 +49,7 @@ for n in $NONPUBLIC; do
 done
 iptables -A OUTPUT -j ACCEPT              # the public internet (nmap, dnsx, dig go out here)
 
-echo "netguard: rules applied (compose subnet $SUBNET: ports 8788 ${NETGUARD_PORTS:-}; private ranges and IPv6 refused)"
+echo "netguard: rules applied (compose subnet $SUBNET: ports 8788 ${NETGUARD_PORTS:-}${NETGUARD_ALLOW:+; local model $NETGUARD_ALLOW}; private ranges and IPv6 refused)"
 iptables -S OUTPUT
 touch /run/netguard.ready
 trap 'exit 0' TERM INT

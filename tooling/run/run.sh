@@ -2,7 +2,7 @@
 # run.sh: disposable run boxes (fork addition, tooling/run). Run in WSL / on the Docker host.
 #
 #   run.sh build                          build the run box image (artex-cc-run:local)
-#   run.sh start <label> [task_id] [--minutes N] [--max-commands N] [--out <run folder>]
+#   run.sh start <label> [task_id] [--minutes N] [--max-commands N] [--out <run folder>] [--agent [--allow ip:port]]
 #                                         new run: its own firewall (netguard) + run box; prints the id.
 #                                         --minutes: stop and collect (into --out, default
 #                                         ~/artex-runs) when the time is up; --max-commands: exec
@@ -18,6 +18,10 @@
 #
 # Agent runs (Claude Code inside the run box; start the run with --agent):
 #   run.sh agent <id> --task "..." | --task-file F | --interactive  [--max-turns N] [--model M]
+#                 [--runtime claude|codex|copilot] [--secret-kind K --secret-stdin] [--base-url U]
+#                                         the launcher passes the Models page sign-in on stdin
+#   run.sh agent-status <id>              running, or finished <exit code>
+#   run.sh agent-auth <id>                Codex's current sign-in (refreshed during the run), for the launcher
 #   run.sh agent-log <id> [lines]         what the agent did (transcript in /work/agent/)
 #   run.sh agent-login <id>               sign Claude in inside the box (browser login; the login
 #                                         lives only in the box and is signed out at stop/discard)
@@ -69,8 +73,8 @@ to_local_path() {  # accept Windows paths (<drive>:\x\y) as well
 # the clone's .env and passed in a temporary header file, never on the command line.
 api_call() {  # $1 = path, $2 = JSON body; prints the answer body; returns 1 unless HTTP 200
   local tok hdr code body
-  tok="$(sed -n 's/^ARTEX_MCP_TOKEN=//p' "$CLONE/.env" 2>/dev/null | tail -1)"
-  [ -n "$tok" ] || { echo "run: [!] no ARTEX_MCP_TOKEN in $CLONE/.env; not reported to artex" >&2; return 1; }
+  tok="${ARTEX_MCP_TOKEN:-$(sed -n 's/^ARTEX_MCP_TOKEN=//p' "$CLONE/.env" 2>/dev/null | tail -1)}"
+  [ -n "$tok" ] || { echo "run: [!] no ARTEX_MCP_TOKEN (environment or $CLONE/.env); not reported to artex" >&2; return 1; }
   hdr="$(mktemp)"; chmod 600 "$hdr"; body="$(mktemp)"; chmod 600 "$body"
   printf 'Authorization: Bearer %s\n' "$tok" > "$hdr"
   code="$(curl -s -m 10 -o "$body" -w '%{http_code}' -H @"$hdr" -H 'Content-Type: application/json' \
@@ -108,10 +112,11 @@ cmd_build() {
 }
 
 cmd_start() {
-  local pos=() minutes="" maxcmd="" out="$HOME/artex-runs" agent=""
+  local pos=() minutes="" maxcmd="" out="$HOME/artex-runs" agent="" allow=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --agent) agent=1; shift ;;
+      --allow) allow="${2:-}"; shift 2 ;;
       --minutes) minutes="${2:-}"; shift 2 ;;
       --max-commands) maxcmd="${2:-}"; shift 2 ;;
       --out) out="${2:-}"; shift 2 ;;
@@ -122,6 +127,10 @@ cmd_start() {
   [ -n "$label" ] || die "usage: run.sh start <label> [task_id] [--minutes N] [--max-commands N] [--out <run folder>]"
   case "$minutes" in ''|*[!0-9]*) [ -z "$minutes" ] || die "--minutes needs a number" ;; esac
   case "$maxcmd" in ''|*[!0-9]*) [ -z "$maxcmd" ] || die "--max-commands needs a number" ;; esac
+  if [ -n "$allow" ]; then  # the one private address of a local model (Models page): agent runs only
+    [ -n "$agent" ] || die "--allow is for agent runs (a local model)"
+    [[ "$allow" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]{1,5}$ ]] || die "--allow needs ip:port"
+  fi
   label="$(echo "$label" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9-' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-30)"
   docker image inspect "$IMAGE" >/dev/null 2>&1 || cmd_build
   docker network inspect "$NETWORK" >/dev/null 2>&1 || die "network $NETWORK missing: is the artex stack up?"
@@ -131,6 +140,8 @@ cmd_start() {
   local labels=(--label "artex.run=$id" --label "artex.run.engagement=$eng" --label "artex.run.started=$started"
     --label "artex.run.deadline=$deadline" --label "artex.run.max-commands=$maxcmd" --label "artex.run.agent=$agent")
   local ports=(); [ -n "$agent" ] && ports=(-e NETGUARD_PORTS=9400)   # agent: artex MCP endpoint too
+  [ -n "$allow" ] && ports+=(-e "NETGUARD_ALLOW=$allow")            # a local model, this run only
+  labels+=(--label "artex.run.allow=$allow")
 
   docker run -d --name "$(net "$id")" "${labels[@]}" --label artex.run.role=netguard "${ports[@]}" \
     --network "$NETWORK" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
@@ -221,11 +232,11 @@ cmd_agent_login() {  # run.sh agent-login <id>: sign Claude Code in inside the b
   docker exec -it -u "$UID_TOOL:$UID_TOOL" -w /work "$b" claude auth login
 }
 
-cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive) [--max-turns N] [--model M]
+cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive) [options]; see the usage at the top
   local id="${1:-}"; need_run "$id"; shift
   local b; b="$(box "$id")"
   [ "$(docker inspect -f '{{index .Config.Labels "artex.run.agent"}}' "$b")" = 1 ] || die "run $id was not started with --agent"
-  local task="" interactive="" maxturns="" model=""
+  local task="" interactive="" maxturns="" model="" runtime="claude" secret_kind="" secret_stdin="" base_url=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --task) task="${2:-}"; shift 2 ;;
@@ -233,34 +244,137 @@ cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive
       --interactive) interactive=1; shift ;;
       --max-turns) maxturns="${2:-}"; shift 2 ;;
       --model) model="${2:-}"; shift 2 ;;
+      --runtime) runtime="${2:-}"; shift 2 ;;
+      --secret-kind) secret_kind="${2:-}"; shift 2 ;;
+      --secret-stdin) secret_stdin=1; shift ;;
+      --base-url) base_url="${2:-}"; shift 2 ;;
       *) die "unknown option $1" ;;
     esac
   done
   [ -n "$task" ] || [ -n "$interactive" ] || die "give --task, --task-file or --interactive"
-  local cred; cred="$(claude_auth)" || exit 1
-  claude_auth >/dev/null
-  if [ -z "$cred" ]; then
-    docker exec -u "$UID_TOOL:$UID_TOOL" "$b" sh -c 'test -f "$HOME/.claude/.credentials.json"' \
-      || die "Claude is not signed in in run $id: run 'run.sh agent-login $id' first (browser login, kept only in the box)"
+  case "$runtime" in claude|codex|copilot) ;; *) die "--runtime: claude, codex or copilot" ;; esac
+  case "$model" in ''|[A-Za-z0-9]*) ;; *) die "bad --model" ;; esac
+  [[ "$model" =~ ^[A-Za-z0-9._:/@-]{0,100}$ ]] || die "bad --model"
+  [ -z "$base_url" ] || [[ "$base_url" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._/-]*)?$ ]] || die "bad --base-url"
+  case "$maxturns" in ''|*[!0-9]*) [ -z "$maxturns" ] || die "--max-turns needs a number" ;; esac
+  case "$secret_kind" in ''|none|token|key|codex-auth|files) ;; *) die "bad --secret-kind" ;; esac
+  [ "$runtime" = claude ] || [ -z "$interactive" ] || die "--interactive is for Claude Code only"
+
+  # The model sign-in: on stdin from the launcher (never on a command line), else Claude's own file or box login.
+  local secret="" envs=()
+  if [ -n "$secret_stdin" ]; then
+    secret="$(cat)"
+    [ -n "$secret" ] || [ "$secret_kind" = none ] || die "no sign-in on stdin"
   fi
+  local U="$UID_TOOL:$UID_TOOL"
+  case "$runtime" in
+    claude)
+      if [ -n "$secret_stdin" ]; then
+        case "$secret_kind" in
+          token) export CLAUDE_CODE_OAUTH_TOKEN="$secret"; envs=(-e CLAUDE_CODE_OAUTH_TOKEN) ;;
+          key) export ANTHROPIC_API_KEY="$secret"; envs=(-e ANTHROPIC_API_KEY) ;;
+          *) die "Claude needs a token or a key" ;;
+        esac
+      else
+        local cred; cred="$(claude_auth)" || exit 1
+        claude_auth >/dev/null
+        if [ -n "$cred" ]; then envs=(-e "$cred"); else
+          docker exec -u "$U" "$b" sh -c 'test -f "$HOME/.claude/.credentials.json"' \
+            || die "Claude is not signed in in run $id: sign in on the Models page, or run 'run.sh agent-login $id'"
+        fi
+      fi ;;
+    codex)
+      local cfg="approval_policy = \"never\"
+sandbox_mode = \"danger-full-access\"
+cli_auth_credentials_store = \"file\"
+${model:+model = \"$model\"
+}${base_url:+model_provider = \"artex_local\"
+}[analytics]
+enabled = false
+
+[mcp_servers.artex]
+url = \"http://artex:9400/mcp\"
+bearer_token_env_var = \"ARTEX_MCP_TOKEN\"
+"
+      if [ -n "$base_url" ]; then
+        cfg="$cfg
+[model_providers.artex_local]
+name = \"Local model\"
+base_url = \"$base_url\"
+wire_api = \"responses\"
+${secret:+env_key = \"ARTEX_MODEL_KEY\"
+}"
+      fi
+      printf '%s' "$cfg" | docker exec -i -u "$U" "$b" sh -c 'umask 077; mkdir -p "$HOME/.codex"; cat > "$HOME/.codex/config.toml"'
+      case "$secret_kind" in
+        codex-auth) printf '%s' "$secret" | docker exec -i -u "$U" "$b" sh -c 'umask 077; cat > "$HOME/.codex/auth.json"' ;;
+        key)
+          if [ -n "$base_url" ]; then export ARTEX_MODEL_KEY="$secret"; envs=(-e ARTEX_MODEL_KEY)
+          else printf '%s\n' "$secret" | docker exec -i -u "$U" "$b" sh -c 'CODEX_HOME="$HOME/.codex" codex login --with-api-key' \
+                 >/dev/null 2>&1 || die "Codex refused the API key"; fi ;;
+        none|'') [ -n "$base_url" ] || die "Codex needs a sign-in or a key" ;;
+        *) die "Codex cannot use a $secret_kind sign-in" ;;
+      esac ;;
+    copilot)
+      case "$secret_kind" in
+        token) export COPILOT_GITHUB_TOKEN="$secret"; envs=(-e COPILOT_GITHUB_TOKEN) ;;
+        files) printf '%s' "$secret" | docker exec -i -u "$U" "$b" python3 -I -c '
+import json, os, sys
+root = os.path.join(os.environ["HOME"], ".copilot")
+for rel, content in json.load(sys.stdin).items():
+    p = os.path.normpath(os.path.join(root, rel))
+    if not p.startswith(root + os.sep):
+        sys.exit("bad path in the stored sign-in")
+    os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.write(fd, content.encode()); os.close(fd)
+' || die "could not restore the Copilot sign-in" ;;
+        *) die "Copilot needs a token or a stored sign-in" ;;
+      esac
+      docker exec -u "$U" "$b" sh -c 'umask 077; printf "{\"mcpServers\":{\"artex\":{\"type\":\"http\",\"url\":\"http://artex:9400/mcp\",\"headers\":{\"Authorization\":\"Bearer %s\"},\"tools\":[\"*\"]}}}\n" "$(cat /etc/artex-agent/run-token)" > "$HOME/.artex-copilot-mcp.json"' ;;
+  esac
+  unset secret
+
+  # Codex and Copilot read their rules from AGENTS.md in the working folder; Claude gets them as a system prompt.
+  [ "$runtime" = claude ] || docker exec -u "$U" "$b" sh -c 'cp /etc/artex-agent/rules.md /work/AGENTS.md'
   if [ -n "$task" ]; then
-    printf '%s\n' "$task" | docker exec -i -u "$UID_TOOL:$UID_TOOL" "$b" sh -c 'cat > /work/.artex/task.md'
+    printf '%s\n' "$task" | docker exec -i -u "$U" "$b" sh -c 'cat > /work/.artex/task.md'
   fi
-  local args="--permission-mode bypassPermissions --mcp-config /etc/artex-agent/mcp.json --strict-mcp-config"
-  [ -n "$model" ] && args="$args --model $model"
-  local inner='export ARTEX_MCP_TOKEN="$(cat /etc/artex-agent/run-token)" ARTEX_MCP_URL=http://artex:9400/mcp ARTEX_AGENT_NAME=claude-in-run;
-    exec claude '"$args"' --append-system-prompt "$(cat /etc/artex-agent/rules.md)"'
-  api_post /api/activity/ingest "$(json task_id "$(task_of "$id")" worker "$id" kind agent tool claude \
-    summary "agent started in run $id${interactive:+ (interactive)}" detail "${task:0:2000}")"
+  local base='export ARTEX_MCP_TOKEN="$(cat /etc/artex-agent/run-token)" ARTEX_MCP_URL=http://artex:9400/mcp ARTEX_AGENT_NAME='"$runtime"'-in-run;'
+  local cmd
+  case "$runtime" in
+    claude)
+      cmd='claude --permission-mode bypassPermissions --mcp-config /etc/artex-agent/mcp.json --strict-mcp-config'
+      [ -n "$model" ] && cmd="$cmd --model $model"
+      cmd="$cmd"' --append-system-prompt "$(cat /etc/artex-agent/rules.md)"'
+      [ -n "$interactive" ] || cmd="$cmd"' -p "$(cat /work/.artex/task.md)" --output-format stream-json --verbose'"${maxturns:+ --max-turns $maxturns}" ;;
+    codex)
+      cmd='CODEX_HOME=$HOME/.codex codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -C /work "$(cat /work/.artex/task.md)"' ;;
+    copilot)
+      cmd='copilot -p "$(cat /work/.artex/task.md)" --allow-all --no-color --additional-mcp-config @$HOME/.artex-copilot-mcp.json'
+      [ -n "$model" ] && cmd="$cmd --model $model" ;;
+  esac
+  api_post /api/activity/ingest "$(json task_id "$(task_of "$id")" worker "$id" kind agent tool "$runtime" \
+    summary "agent ($runtime${model:+, $model}) started in run $id${interactive:+ (interactive)}" detail "${task:0:2000}")"
   if [ -n "$interactive" ]; then
-    docker exec -it -u "$UID_TOOL:$UID_TOOL" -w /work ${cred:+-e "$cred"} "$b" sh -c "$inner"
+    docker exec -it -u "$U" -w /work "${envs[@]}" "$b" sh -c "$base exec $cmd"
   else
-    case "$maxturns" in ''|*[!0-9]*) [ -z "$maxturns" ] || die "--max-turns needs a number" ;; esac
-    docker exec -d -u "$UID_TOOL:$UID_TOOL" -w /work ${cred:+-e "$cred"} "$b" sh -c \
-      "$inner -p \"\$(cat /work/.artex/task.md)\" --output-format stream-json --verbose ${maxturns:+--max-turns $maxturns} \
-       > /work/agent/transcript.jsonl 2> /work/agent/stderr.log"
-    echo "run: agent started in run $id; follow it with run.sh agent-log $id"
+    docker exec -u "$U" "$b" sh -c 'rm -f /work/agent/exit-code'
+    docker exec -d -u "$U" -w /work "${envs[@]}" "$b" sh -c \
+      "$base $cmd > /work/agent/transcript.jsonl 2> /work/agent/stderr.log < /dev/null; echo \$? > /work/agent/exit-code"
+    echo "run: agent ($runtime) started in run $id; follow it with run.sh agent-log $id"
   fi
+}
+
+cmd_agent_status() {  # run.sh agent-status <id>: running, or finished <exit code>
+  local id="${1:-}"; need_run "$id"
+  local code; code="$(docker exec "$(box "$id")" sh -c 'cat /work/agent/exit-code 2>/dev/null')" || true
+  if [ -n "$code" ]; then echo "finished $code"; else echo running; fi
+}
+
+cmd_agent_auth() {  # run.sh agent-auth <id>: Codex's sign-in as it is now (it may have refreshed it), for the launcher
+  local id="${1:-}"; need_run "$id"
+  docker exec -u "$UID_TOOL:$UID_TOOL" "$(box "$id")" sh -c 'cat "$HOME/.codex/auth.json" 2>/dev/null'
 }
 
 cmd_agent_log() {  # run.sh agent-log <id> [lines]
@@ -461,6 +575,8 @@ case "${1:-}" in
   agent) shift; cmd_agent "$@" ;;
   agent-log) shift; cmd_agent_log "$@" ;;
   agent-login) shift; cmd_agent_login "$@" ;;
+  agent-status) shift; cmd_agent_status "$@" ;;
+  agent-auth) shift; cmd_agent_auth "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
-  *) sed -n '2,33p' "$0"; exit 1 ;;
+  *) sed -n '2,37p' "$0"; exit 1 ;;
 esac

@@ -1,0 +1,644 @@
+package api
+
+// Fork addition: new engagements and runs from the browser.
+//
+// ARTEX has no Docker access. Pressing Run queues a request here; the launcher container (the
+// only part with Docker access, tooling/launcher) asks for work with its own token, starts the
+// run box with tooling/run/run.sh and reports back. ARTEX can only queue requests whose fields it
+// has checked; the launcher checks them again.
+//
+// Web session:
+//   POST /api/engagements             create {goal, description, scope, goals, constraints, profile_id}
+//   GET  /api/launch[?task=]          run requests, newest first, and whether the launcher is up
+//   POST /api/launch                  queue {task_id, profile_id, instructions, minutes, max_commands, max_turns}
+//   POST /api/launch/{id}/stop        cancel a queued request or stop its run
+// Launcher (its own token, ARTEX_LAUNCHER_TOKEN, in the Authorization header):
+//   POST /api/launcher/claim          the next thing to do: start, stop or none
+//   POST /api/launcher/active         requests that have a live run (after a launcher restart)
+//   POST /api/launcher/secret         the model sign-in for a request being started (once)
+//   POST /api/launcher/report         {id, status, run, message}
+//   POST /api/launcher/secret-update  {id, secret}: Codex refreshed its sign-in during the run
+
+import (
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
+)
+
+const (
+	launchesFile      = "launches.json"
+	launcherOnlineFor = 20 * time.Second
+	maxLaunchMinutes  = 8 * 60
+	maxLaunchCommands = 5000
+	maxLaunchTurns    = 1000
+	maxInstructions   = 8000
+)
+
+// LaunchRequest is one run asked for from the browser.
+type LaunchRequest struct {
+	ID           string `json:"id"`
+	TaskID       int64  `json:"task_id"`
+	ProfileID    string `json:"profile_id"`
+	ProfileName  string `json:"profile_name,omitempty"`
+	Instructions string `json:"instructions"`
+	Minutes      int    `json:"minutes"`
+	MaxCommands  int    `json:"max_commands"`
+	MaxTurns     int    `json:"max_turns"`
+	Status       string `json:"status"` // queued, starting, running, stopping, done, failed, cancelled
+	Run          string `json:"run,omitempty"`
+	Message      string `json:"message,omitempty"`
+	Created      string `json:"created"`
+	Updated      string `json:"updated"`
+	SecretGiven  bool   `json:"-"`
+}
+
+type launchState struct {
+	mu       sync.Mutex
+	loaded   bool
+	reqs     map[string]*LaunchRequest
+	token    string
+	lastPoll time.Time
+}
+
+// WithLauncherToken sets the token the launcher container uses; without it no run can start.
+func WithLauncherToken(token string) Option {
+	return func(a *API) { a.launch.token = strings.TrimSpace(token) }
+}
+
+func (a *API) registerLaunchRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/engagements", a.handleCreateEngagement)
+	mux.HandleFunc("GET /api/launch", a.handleLaunchList)
+	mux.HandleFunc("POST /api/launch", a.handleLaunchCreate)
+	mux.HandleFunc("POST /api/launch/{id}/stop", a.handleLaunchStop)
+	mux.HandleFunc("POST /api/launcher/claim", a.launcherOnly(a.handleLauncherClaim))
+	mux.HandleFunc("POST /api/launcher/active", a.launcherOnly(a.handleLauncherActive))
+	mux.HandleFunc("POST /api/launcher/secret", a.launcherOnly(a.handleLauncherSecret))
+	mux.HandleFunc("POST /api/launcher/report", a.launcherOnly(a.handleLauncherReport))
+	mux.HandleFunc("POST /api/launcher/secret-update", a.launcherOnly(a.handleLauncherSecretUpdate))
+}
+
+// launcherBearer lets the launcher's own token past the web login, for its routes only.
+func (a *API) launcherBearer(r *http.Request) bool {
+	if a.launch.token == "" || r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/api/launcher/") {
+		return false
+	}
+	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return ok && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(got)), []byte(a.launch.token)) == 1
+}
+
+// launcherOnly refuses anything but the launcher's token, also when web login is off.
+func (a *API) launcherOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.launcherBearer(r) {
+			writeError(w, http.StatusUnauthorized, "launcher token required")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// --- new engagement ----------------------------------------------------------------------------
+
+type scopeInput struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+// credentialInput is a known credential for the engagement: a login, an API key or a token.
+type credentialInput struct {
+	Type     string `json:"type"` // login, api_key, token
+	Domain   string `json:"domain"`
+	Username string `json:"username"`
+	Secret   string `json:"secret"`
+	Note     string `json:"note"`
+}
+
+var credentialTypes = map[string]string{"login": "login", "api_key": "API key", "token": "token"}
+
+type constraintInput struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+var scopeKinds = map[string]bool{"root_domain": true, "subdomain": true, "ip": true, "cidr": true, "company": true, "keyword": true}
+
+// ourSide reports whether a scope value is a loopback, private, link-local, CGNAT or Docker name:
+// never targets (CLAUDE.md "Never target our own side").
+func ourSide(kind, value string) bool {
+	v := strings.ToLower(strings.TrimSpace(value))
+	switch kind {
+	case "ip", "cidr":
+		var addr netip.Addr
+		if p, err := netip.ParsePrefix(v); err == nil {
+			addr = p.Addr()
+		} else if a, err := netip.ParseAddr(v); err == nil {
+			addr = a
+		} else {
+			return false
+		}
+		cgnat := netip.MustParsePrefix("100.64.0.0/10")
+		return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsUnspecified() ||
+			cgnat.Contains(addr) || addr.Is6()
+	case "root_domain", "subdomain":
+		v = strings.TrimPrefix(v, "*.")
+		for _, s := range []string{"localhost", "nip.io", "sslip.io", "localtest.me", "lvh.me", "docker.internal", "internal", "local"} {
+			if v == s || strings.HasSuffix(v, "."+s) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *API) handleCreateEngagement(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Goal        string            `json:"goal"`
+		Description string            `json:"description"`
+		Scope       []scopeInput      `json:"scope"`
+		Goals       []string          `json:"goals"`
+		Constraints []constraintInput `json:"constraints"`
+		Credentials []credentialInput `json:"credentials"`
+		ProfileID   string            `json:"profile_id"`
+	}
+	if err := decodeBody(r, &b); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	b.Goal = strings.TrimSpace(b.Goal)
+	if b.Goal == "" || len(b.Goal) > 500 || len(b.Description) > 4000 {
+		writeError(w, http.StatusBadRequest, "goal: 1-500 characters; description: up to 4000")
+		return
+	}
+	if len(b.Scope) == 0 || len(b.Scope) > 200 || len(b.Goals) > 50 || len(b.Constraints) > 50 {
+		writeError(w, http.StatusBadRequest, "scope: 1-200 entries; goals and constraints: up to 50 each")
+		return
+	}
+	for _, s := range b.Scope {
+		if !scopeKinds[s.Kind] || strings.TrimSpace(s.Value) == "" {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("scope entry %q: kind must be root_domain, subdomain, ip, cidr, company or keyword", s.Value))
+			return
+		}
+		if ourSide(s.Kind, s.Value) {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("scope entry %q is a private, loopback or local address: ARTEX never tests our own side", s.Value))
+			return
+		}
+	}
+	for _, c := range b.Constraints {
+		if t := strings.ToLower(strings.TrimSpace(c.Type)); t != "allow" && t != "deny" || strings.TrimSpace(c.Text) == "" || len(c.Text) > 1000 {
+			writeError(w, http.StatusBadRequest, "constraints: type allow or deny, text up to 1000 characters")
+			return
+		}
+	}
+	if len(b.Credentials) > 50 {
+		writeError(w, http.StatusBadRequest, "credentials: up to 50")
+		return
+	}
+	for _, c := range b.Credentials {
+		if credentialTypes[c.Type] == "" || strings.TrimSpace(c.Domain) == "" || strings.TrimSpace(c.Secret) == "" ||
+			len(c.Domain) > 255 || len(c.Username) > 255 || len(c.Secret) > 8000 || len(c.Note) > 1000 {
+			writeError(w, http.StatusBadRequest, "credentials: type login, api_key or token, a domain or URL, and the secret")
+			return
+		}
+	}
+	if b.ProfileID != "" {
+		a.models.mu.Lock()
+		found := a.readModelsLocked().find(b.ProfileID) != nil
+		a.models.mu.Unlock()
+		if !found {
+			writeError(w, http.StatusBadRequest, errNoModel.Error())
+			return
+		}
+	}
+	ctx := r.Context()
+	desc := strings.TrimSpace(b.Description)
+	if desc == "" {
+		desc = b.Goal
+	}
+	taskID, explorationID, err := a.store.CreateEngagement(ctx, b.Goal, desc)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var problems []string
+	for _, s := range b.Scope {
+		if _, err := a.store.AddTaskScope(ctx, taskID, s.Kind, s.Value, "added when the engagement was created", "manual"); err != nil {
+			problems = append(problems, fmt.Sprintf("scope %s: %v", s.Value, err))
+		}
+	}
+	var goals []tools.GoalInput
+	for _, g := range b.Goals {
+		if g = strings.TrimSpace(g); g != "" {
+			goals = append(goals, tools.GoalInput{Text: g})
+		}
+	}
+	if len(goals) > 0 {
+		if _, err := a.store.AddGoals(ctx, explorationID, goals, false); err != nil {
+			problems = append(problems, "goals: "+err.Error())
+		}
+	}
+	for _, c := range b.Constraints {
+		if _, err := a.store.AddConstraint(ctx, explorationID, strings.ToLower(strings.TrimSpace(c.Type)), strings.TrimSpace(c.Text), "operator"); err != nil {
+			problems = append(problems, "constraint: "+err.Error())
+		}
+	}
+	for _, c := range b.Credentials {
+		user := strings.TrimSpace(c.Username)
+		if user == "" {
+			user = "(" + credentialTypes[c.Type] + ")"
+		}
+		note := "[" + credentialTypes[c.Type] + "] given by the operator"
+		if n := strings.TrimSpace(c.Note); n != "" {
+			note += ": " + n
+		}
+		if _, err := a.store.SaveCredential(ctx, taskID, tools.CredentialInput{Domain: strings.TrimSpace(c.Domain),
+			Username: user, Password: c.Secret, Source: "operator", Note: note}); err != nil {
+			problems = append(problems, "credential for "+c.Domain+": "+err.Error())
+		}
+	}
+	if b.ProfileID != "" {
+		a.models.mu.Lock()
+		doc := a.readModelsLocked()
+		doc.Engagements[strconv.FormatInt(taskID, 10)] = b.ProfileID
+		if err := a.writeModelsLocked(doc); err != nil {
+			problems = append(problems, "model: "+err.Error())
+		}
+		a.models.mu.Unlock()
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"task_id": taskID, "exploration_id": explorationID, "problems": problems})
+}
+
+// --- run requests ------------------------------------------------------------------------------
+
+func (a *API) loadLaunchesLocked() {
+	if a.launch.loaded {
+		return
+	}
+	a.launch.reqs = map[string]*LaunchRequest{}
+	if a.files != nil {
+		_ = a.files.ReadJSON(launchesFile, &a.launch.reqs)
+	}
+	if a.launch.reqs == nil {
+		a.launch.reqs = map[string]*LaunchRequest{}
+	}
+	a.launch.loaded = true
+}
+
+func (a *API) saveLaunchesLocked() {
+	if a.files != nil {
+		_ = a.files.WriteJSON(launchesFile, a.launch.reqs)
+	}
+}
+
+func (a *API) handleLaunchList(w http.ResponseWriter, r *http.Request) {
+	task, _ := strconv.ParseInt(r.URL.Query().Get("task"), 10, 64)
+	a.launch.mu.Lock()
+	a.loadLaunchesLocked()
+	out := make([]LaunchRequest, 0, len(a.launch.reqs))
+	for _, q := range a.launch.reqs {
+		if task == 0 || q.TaskID == task {
+			out = append(out, *q)
+		}
+	}
+	online := !a.launch.lastPoll.IsZero() && time.Since(a.launch.lastPoll) < launcherOnlineFor
+	configured := a.launch.token != ""
+	a.launch.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Created > out[j].Created })
+	if len(out) > 100 {
+		out = out[:100]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requests": out, "launcher_online": online, "launcher_configured": configured})
+}
+
+const defaultInstructions = "Test this engagement: read its goals, constraints and approved scope in artex, " +
+	"follow your rules, and record assets, facts, findings with evidence and coverage in artex. " +
+	"Stop when the goals are met or nothing useful is left to test."
+
+func clampInt(v, def, max int) int {
+	if v <= 0 {
+		return def
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+func (a *API) handleLaunchCreate(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		TaskID       int64  `json:"task_id"`
+		ProfileID    string `json:"profile_id"`
+		Instructions string `json:"instructions"`
+		Minutes      int    `json:"minutes"`
+		MaxCommands  int    `json:"max_commands"`
+		MaxTurns     int    `json:"max_turns"`
+	}
+	if err := decodeBody(r, &b); err != nil || b.TaskID <= 0 {
+		writeError(w, http.StatusBadRequest, "task_id is required")
+		return
+	}
+	if a.launch.token == "" {
+		writeError(w, http.StatusConflict, "the launcher is not set up (ARTEX_LAUNCHER_TOKEN missing)")
+		return
+	}
+	if e, err := a.store.GetEngagement(r.Context(), b.TaskID); err != nil || e == nil {
+		writeError(w, http.StatusNotFound, "no such engagement")
+		return
+	}
+	var p *ModelProfile
+	if b.ProfileID != "" {
+		a.models.mu.Lock()
+		p = a.readModelsLocked().find(b.ProfileID)
+		a.models.mu.Unlock()
+	} else {
+		p = a.ModelForTask(b.TaskID)
+	}
+	if p == nil {
+		writeError(w, http.StatusBadRequest, "no model: add one under System → Models first")
+		return
+	}
+	if p.Secret == "" && p.Kind != "openai-compatible" {
+		writeError(w, http.StatusBadRequest, p.Name+" is not signed in yet")
+		return
+	}
+	instr := strings.TrimSpace(b.Instructions)
+	if instr == "" {
+		instr = defaultInstructions
+	}
+	if len(instr) > maxInstructions {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("instructions: up to %d characters", maxInstructions))
+		return
+	}
+	now := nowStamp()
+	q := &LaunchRequest{ID: newModelID()[1:], TaskID: b.TaskID, ProfileID: p.ID, ProfileName: p.Name, Instructions: instr,
+		Minutes: clampInt(b.Minutes, 60, maxLaunchMinutes), MaxCommands: clampInt(b.MaxCommands, 500, maxLaunchCommands),
+		MaxTurns: clampInt(b.MaxTurns, 200, maxLaunchTurns), Status: "queued", Created: now, Updated: now}
+	a.launch.mu.Lock()
+	a.loadLaunchesLocked()
+	a.launch.reqs[q.ID] = q
+	a.saveLaunchesLocked()
+	online := !a.launch.lastPoll.IsZero() && time.Since(a.launch.lastPoll) < launcherOnlineFor
+	a.launch.mu.Unlock()
+	if !online {
+		q.Message = "queued; the launcher is not running, so the run starts when it comes up"
+	}
+	writeJSON(w, http.StatusCreated, q)
+}
+
+func (a *API) handleLaunchStop(w http.ResponseWriter, r *http.Request) {
+	a.launch.mu.Lock()
+	defer a.launch.mu.Unlock()
+	a.loadLaunchesLocked()
+	q := a.launch.reqs[r.PathValue("id")]
+	if q == nil {
+		writeError(w, http.StatusNotFound, "no such run request")
+		return
+	}
+	switch q.Status {
+	case "queued":
+		q.Status, q.Message = "cancelled", "cancelled before it started"
+	case "starting", "running":
+		q.Status, q.Message = "stopping", "stop requested"
+	default:
+		writeError(w, http.StatusConflict, "already "+q.Status)
+		return
+	}
+	q.Updated = nowStamp()
+	a.saveLaunchesLocked()
+	writeJSON(w, http.StatusOK, q)
+}
+
+// --- launcher side -----------------------------------------------------------------------------
+
+var labelSafe = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// LaunchJob is what the launcher gets for a start: everything run.sh needs, no secret.
+type LaunchJob struct {
+	Action       string `json:"action"` // start, stop, none
+	ID           string `json:"id,omitempty"`
+	TaskID       int64  `json:"task_id,omitempty"`
+	Label        string `json:"label,omitempty"`
+	Run          string `json:"run,omitempty"`
+	Instructions string `json:"instructions,omitempty"`
+	Minutes      int    `json:"minutes,omitempty"`
+	MaxCommands  int    `json:"max_commands,omitempty"`
+	MaxTurns     int    `json:"max_turns,omitempty"`
+	Runtime      string `json:"runtime,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	Model        string `json:"model,omitempty"`
+	BaseURL      string `json:"base_url,omitempty"`
+	Allow        string `json:"allow,omitempty"` // ip:port of a local model, opened for this run only
+}
+
+func (a *API) handleLauncherClaim(w http.ResponseWriter, r *http.Request) {
+	a.launch.mu.Lock()
+	defer a.launch.mu.Unlock()
+	a.launch.lastPoll = time.Now()
+	a.loadLaunchesLocked()
+	var stop, next *LaunchRequest
+	for _, q := range a.launch.reqs {
+		if q.Status == "stopping" && (stop == nil || q.Updated < stop.Updated) {
+			stop = q
+		}
+		if q.Status == "queued" && (next == nil || q.Created < next.Created) {
+			next = q
+		}
+	}
+	if stop != nil {
+		if stop.Run == "" { // stopped before its box existed
+			stop.Status, stop.Message, stop.Updated = "cancelled", "stopped before the run box started", nowStamp()
+			a.saveLaunchesLocked()
+		} else {
+			writeJSON(w, http.StatusOK, LaunchJob{Action: "stop", ID: stop.ID, TaskID: stop.TaskID, Run: stop.Run})
+			return
+		}
+	}
+	if next == nil {
+		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+		return
+	}
+	a.models.mu.Lock()
+	p := a.readModelsLocked().find(next.ProfileID)
+	a.models.mu.Unlock()
+	if p == nil {
+		next.Status, next.Message, next.Updated = "failed", "its model was deleted", nowStamp()
+		a.saveLaunchesLocked()
+		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+		return
+	}
+	kind, _ := modelKindByID(p.Kind)
+	job := LaunchJob{Action: "start", ID: next.ID, TaskID: next.TaskID, Instructions: next.Instructions,
+		Minutes: next.Minutes, MaxCommands: next.MaxCommands, MaxTurns: next.MaxTurns,
+		Runtime: kind.Runtime, Kind: p.Kind, Model: p.Model, BaseURL: p.BaseURL,
+		Label: strings.Trim(labelSafe.ReplaceAllString(fmt.Sprintf("e%d-%s", next.TaskID, strings.ToLower(kind.Runtime)), "-"), "-")}
+	if p.Kind == "openai-compatible" {
+		hp, private := modelEndpointException(p.BaseURL)
+		if private {
+			host, port, err := net.SplitHostPort(hp)
+			ip := net.ParseIP(host)
+			if ip == nil && err == nil {
+				if addrs, lerr := net.LookupIP(host); lerr == nil && len(addrs) > 0 {
+					ip = addrs[0]
+				}
+			}
+			if ip == nil || ip.To4() == nil {
+				next.Status, next.Message, next.Updated = "failed", "the local model's address could not be resolved to an IPv4 address", nowStamp()
+				a.saveLaunchesLocked()
+				writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+				return
+			}
+			job.Allow = net.JoinHostPort(ip.String(), port)
+		}
+	}
+	next.Status, next.Message, next.Updated, next.SecretGiven = "starting", "the launcher is starting the run box", nowStamp(), false
+	a.saveLaunchesLocked()
+	writeJSON(w, http.StatusOK, job)
+}
+
+func (a *API) handleLauncherActive(w http.ResponseWriter, r *http.Request) {
+	a.launch.mu.Lock()
+	defer a.launch.mu.Unlock()
+	a.launch.lastPoll = time.Now()
+	a.loadLaunchesLocked()
+	out := []LaunchJob{}
+	for _, q := range a.launch.reqs {
+		if q.Run != "" && (q.Status == "running" || q.Status == "stopping" || q.Status == "starting") {
+			out = append(out, LaunchJob{Action: q.Status, ID: q.ID, TaskID: q.TaskID, Run: q.Run})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"active": out})
+}
+
+func (a *API) handleLauncherSecret(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	if err := decodeBody(r, &b); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	a.launch.mu.Lock()
+	a.loadLaunchesLocked()
+	q := a.launch.reqs[b.ID]
+	if q == nil || q.Status != "starting" || q.SecretGiven {
+		a.launch.mu.Unlock()
+		writeError(w, http.StatusConflict, "the sign-in is only handed out once, while the run starts")
+		return
+	}
+	q.SecretGiven = true
+	profileID := q.ProfileID
+	a.saveLaunchesLocked()
+	a.launch.mu.Unlock()
+	a.models.mu.Lock()
+	p := a.readModelsLocked().find(profileID)
+	a.models.mu.Unlock()
+	if p == nil {
+		writeError(w, http.StatusNotFound, errNoModel.Error())
+		return
+	}
+	if p.Secret == "" {
+		writeJSON(w, http.StatusOK, map[string]string{"secret_kind": "none"})
+		return
+	}
+	secret, err := a.openModelSecret(p)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"secret_kind": p.SecretKind, "secret": secret})
+}
+
+func (a *API) handleLauncherReport(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID      string `json:"id"`
+		Status  string `json:"status"`
+		Run     string `json:"run"`
+		Message string `json:"message"`
+	}
+	if err := decodeBody(r, &b); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if b.Status != "running" && b.Status != "done" && b.Status != "failed" {
+		writeError(w, http.StatusBadRequest, "status: running, done or failed")
+		return
+	}
+	if b.Run != "" && !runIDRE.MatchString(b.Run) {
+		writeError(w, http.StatusBadRequest, "bad run id")
+		return
+	}
+	a.launch.mu.Lock()
+	defer a.launch.mu.Unlock()
+	a.loadLaunchesLocked()
+	q := a.launch.reqs[b.ID]
+	if q == nil {
+		writeError(w, http.StatusNotFound, "no such run request")
+		return
+	}
+	if b.Run != "" {
+		q.Run = b.Run
+	}
+	// a stop asked for while starting stays a stop
+	if !(q.Status == "stopping" && b.Status == "running") {
+		q.Status = b.Status
+	}
+	if msg := strings.TrimSpace(b.Message); msg != "" {
+		if len(msg) > 1000 {
+			msg = msg[:1000]
+		}
+		q.Message = maskModelOutput(msg)
+	}
+	q.Updated = nowStamp()
+	a.saveLaunchesLocked()
+	writeJSON(w, http.StatusOK, q)
+}
+
+func (a *API) handleLauncherSecretUpdate(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID     string `json:"id"`
+		Secret string `json:"secret"`
+	}
+	if err := decodeBody(r, &b); err != nil || strings.TrimSpace(b.Secret) == "" {
+		writeError(w, http.StatusBadRequest, "id and secret")
+		return
+	}
+	a.launch.mu.Lock()
+	a.loadLaunchesLocked()
+	q := a.launch.reqs[b.ID]
+	var profileID string
+	if q != nil && q.Run != "" {
+		profileID = q.ProfileID
+	}
+	a.launch.mu.Unlock()
+	if profileID == "" {
+		writeError(w, http.StatusConflict, "no run for that request")
+		return
+	}
+	sealed, err := a.sealModelSecret(b.Secret)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	_, err = a.updateModel(profileID, func(p *ModelProfile) error {
+		if p.Kind != "codex-login" || p.SecretKind != "codex-auth" {
+			return errors.New("only a Codex sign-in is refreshed during a run")
+		}
+		p.Secret = sealed
+		return nil
+	})
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

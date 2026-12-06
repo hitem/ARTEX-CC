@@ -662,6 +662,9 @@ func cmdServe(args []string) {
 		}
 		// Fork: the CLI status line reports plan usage with this token (api/planusage.go).
 		apiOpts = append(apiOpts, api.WithPlanUsageToken(mcpToken))
+		if lt := os.Getenv("ARTEX_LAUNCHER_TOKEN"); lt != "" { // fork: browser-started runs (api/launch.go)
+			apiOpts = append(apiOpts, api.WithLauncherToken(lt))
+		}
 		if len(modelKey) > 0 { // fork: Models page (api/models.go)
 			apiOpts = append(apiOpts, api.WithModelKey(modelKey))
 		}

@@ -28,11 +28,51 @@ services:
       ARTEX_ENFORCE_SCOPE: ${ARTEX_ENFORCE_SCOPE:-1}
       # Tools run in the runner; the web chat's shell inside artex is off.
       ARTEX_CHAT_SHELL: "off"
+      # fork: runs started in the browser (api/launch.go); the launcher below uses the same token
+      ARTEX_LAUNCHER_TOKEN: ${ARTEX_LAUNCHER_TOKEN:-}
     # Without the web chat, artex does not need the host's ~/.claude (a hijacked process
     # in artex could otherwise read or change Claude Code's login and settings).
     volumes: !override
       - data:/app/data
 
+  # fork: the launcher (tooling/launcher) starts and stops run boxes for runs asked for in the
+  # browser. The only service with Docker access: it can do what the Docker host can, so it
+  # takes nothing from artex but checked requests, over its own token. Off unless the profile
+  # "launcher" is enabled (COMPOSE_PROFILES=launcher in .env, with the ARTEX_* values below).
+  launcher:
+    profiles: [launcher]
+    build:
+      context: ./tooling
+      dockerfile: launcher/Dockerfile
+    image: artex-cc-launcher:local
+    init: true
+    restart: unless-stopped
+    depends_on: [artex]
+    user: "${ARTEX_HOST_UID:-1000}:${ARTEX_DOCKER_GID:-999}"
+    environment:
+      HOME: ${ARTEX_HOST_HOME:-/nonexistent}
+      ARTEX_API: http://artex:9400
+      ARTEX_MCP_TOKEN: ${ARTEX_MCP_TOKEN:-}
+      ARTEX_LAUNCHER_TOKEN: ${ARTEX_LAUNCHER_TOKEN:-}
+      ARTEX_CLONE_DIR: ${ARTEX_CLONE_DIR:-}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # run.sh hands host paths to Docker, so the clone and the run folder have their host paths here too
+      - type: bind
+        source: ./tooling
+        target: ${ARTEX_CLONE_DIR:-/nonexistent}/tooling
+        read_only: true
+      - type: bind
+        source: ${ARTEX_HOST_HOME:-/nonexistent}/.config/artex-cc
+        target: ${ARTEX_HOST_HOME:-/nonexistent}/.config/artex-cc
+        read_only: true
+      - type: bind
+        source: ${ARTEX_HOST_HOME:-/nonexistent}/artex-runs
+        target: ${ARTEX_HOST_HOME:-/nonexistent}/artex-runs
   netguard:
     build:
       context: ./tooling/runner

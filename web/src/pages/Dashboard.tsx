@@ -21,6 +21,7 @@ import { getEngagement, getActivity, getAssets } from '../lib/api'
 import { cn } from '../lib/utils'
 import { StatusBadge } from '../components/StatusBadge'
 import { EngagementModelSelect } from '../components/EngagementModelSelect'
+import { LaunchPanel } from '../components/LaunchPanel'
 import { useCurrentEngagement } from '../lib/engagement'
 import type { Activity, EngagementData, GraphNode, IntentSummary, UnownedWarning, UnrestoredChange } from '../lib/types'
 
@@ -652,6 +653,7 @@ export function Dashboard() {
         <h1 className="text-lg md:text-2xl font-semibold text-foreground">Dashboard</h1>
         {currentEngagement && <EngagementModelSelect taskId={currentEngagement.id} />}
       </div>
+      {currentEngagement && <LaunchPanel taskId={currentEngagement.id} />}
 
       {engagement.isLoading && <DashboardSkeleton />}
       {engagement.isError && (

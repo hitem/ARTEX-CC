@@ -41,6 +41,9 @@ type API struct {
 	// model sign-ins and keys (models.go, fork addition)
 	models modelState
 
+	// browser-started runs and the launcher (launch.go, fork addition)
+	launch launchState
+
 	// plan usage reports from CLI clients (planusage.go, fork addition)
 	planToken string
 	planUsage planUsageState
@@ -123,8 +126,9 @@ func (a *API) Handler() http.Handler {
 	a.registerAssetsRoutes(mux)
 	a.registerTrafficRoutes(mux)
 	a.registerActivityRoutes(mux)
-	a.registerRunRoutes(mux)   // fork: runs.go
-	a.registerModelRoutes(mux) // fork: models.go
+	a.registerRunRoutes(mux)    // fork: runs.go
+	a.registerModelRoutes(mux)  // fork: models.go
+	a.registerLaunchRoutes(mux) // fork: launch.go
 	a.registerCoverageRoutes(mux)
 	a.registerCredentialsRoutes(mux)
 	a.registerConstraintsRoutes(mux)

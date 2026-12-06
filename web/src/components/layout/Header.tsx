@@ -1,4 +1,5 @@
-import { Menu, Monitor, Moon, Search, Sun } from 'lucide-react'
+import { Menu, Monitor, Moon, Rocket, Search, Sun } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Button } from '../ui/button'
 import { Separator } from '../ui/separator'
 import { Kbd } from '../ui/kbd'
@@ -38,6 +39,13 @@ export function Header({ onToggleSidebar, onOpenPalette }: HeaderProps) {
         </Button>
       </div>
       <div className="flex items-center gap-2">
+        {/* fork: guided start of a new engagement (pages/NewEngagement.tsx) */}
+        <Link
+          to="/engagements/new"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-teal-400 to-emerald-400 px-3 text-sm font-semibold text-slate-900 shadow-sm hover:opacity-90"
+        >
+          <Rocket className="size-4" /> <span className="hidden sm:inline">New engagement</span>
+        </Link>
         <Button
           variant="ghost"
           size="icon"

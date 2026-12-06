@@ -1202,12 +1202,9 @@ func (a *API) testCompatible(ctx context.Context, p *ModelProfile, key string, r
 	if err != nil {
 		return res.fail(err.Error())
 	}
-	body, _ := json.Marshal(map[string]any{
-		"model":      p.Model,
-		"messages":   []map[string]string{{"role": "user", "content": modelTestPrompt}},
-		"max_tokens": 16,
-	})
-	endpoint := strings.TrimRight(u.String(), "/") + "/chat/completions"
+	// Codex, the agent that runs these models, speaks the Responses API only.
+	body, _ := json.Marshal(map[string]any{"model": p.Model, "input": modelTestPrompt, "max_output_tokens": 32})
+	endpoint := strings.TrimRight(u.String(), "/") + "/responses"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return res.fail(err.Error())
@@ -1224,19 +1221,31 @@ func (a *API) testCompatible(ctx context.Context, p *ModelProfile, key string, r
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode == http.StatusNotFound {
+		return res.fail(endpoint + " does not exist: the server must offer the OpenAI Responses API (/v1/responses), which Codex needs (recent Ollama, LM Studio and vLLM do)")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return res.fail(fmt.Sprintf("%s answered %d: %s", endpoint, resp.StatusCode, maskModelOutput(string(data), key)))
 	}
 	var out struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
+		Output []struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"output"`
 	}
-	if err := json.Unmarshal(data, &out); err != nil || len(out.Choices) == 0 {
-		return res.fail("not an OpenAI-compatible answer: " + maskModelOutput(string(data), key))
+	if err := json.Unmarshal(data, &out); err != nil {
+		return res.fail("not a Responses API answer: " + maskModelOutput(string(data), key))
 	}
-	res.OK, res.Message = true, "answered: "+lastLine(maskModelOutput(out.Choices[0].Message.Content, key))
+	text := ""
+	for _, o := range out.Output {
+		for _, c := range o.Content {
+			text += c.Text
+		}
+	}
+	if strings.TrimSpace(text) == "" {
+		return res.fail("the model answered with no text: " + maskModelOutput(string(data), key))
+	}
+	res.OK, res.Message = true, "answered: "+lastLine(maskModelOutput(text, key))
 	return res
 }
