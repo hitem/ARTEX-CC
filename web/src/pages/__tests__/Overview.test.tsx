@@ -60,16 +60,19 @@ describe('Overview', () => {
     expect(screen.getAllByText('/work/report.md').length).toBeGreaterThan(0)
   })
 
-  it('narrows to one engagement with its filter button', async () => {
+  it('narrows to one engagement when its row is clicked and shows its numbers under the row', async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Filter the overview to engagement 3' }))
+    fireEvent.click(await screen.findByText('#2 example.com web test'))
     expect(screen.getByText('All engagements', { selector: 'button' })).toBeInTheDocument()
+    expect(screen.getByText(/click a number for the list behind it/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open dashboard/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('#3 example.org recon'))
     expect(screen.getByText(/No runs yet/)).toBeInTheDocument()
   })
 
-  it('opens the engagement dashboard when its row is clicked', async () => {
+  it('opens the engagement dashboard with the button next to its name', async () => {
     renderPage()
-    fireEvent.click(await screen.findByText('#3 example.org recon'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the dashboard of engagement 3' }))
     expect(setSelectedTask).toHaveBeenCalledWith(3)
   })
 

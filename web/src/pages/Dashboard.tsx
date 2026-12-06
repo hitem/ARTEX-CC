@@ -22,6 +22,7 @@ import { cn } from '../lib/utils'
 import { StatusBadge } from '../components/StatusBadge'
 import { EngagementModelSelect } from '../components/EngagementModelSelect'
 import { LaunchPanel } from '../components/LaunchPanel'
+import { EngagementActivity } from '../components/EngagementActivity'
 import { useCurrentEngagement } from '../lib/engagement'
 import type { Activity, EngagementData, GraphNode, IntentSummary, UnownedWarning, UnrestoredChange } from '../lib/types'
 
@@ -654,6 +655,7 @@ export function Dashboard() {
         {currentEngagement && <EngagementModelSelect taskId={currentEngagement.id} />}
       </div>
       {currentEngagement && <LaunchPanel taskId={currentEngagement.id} />}
+      {currentEngagement && <EngagementActivity taskId={currentEngagement.id} />}
 
       {engagement.isLoading && <DashboardSkeleton />}
       {engagement.isError && (
