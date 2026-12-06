@@ -3,6 +3,7 @@ import {
   Bot,
   ClipboardList,
   Clock,
+  Cpu,
   FileText,
   FolderOpen,
   GitBranch,
@@ -57,6 +58,7 @@ export const navGroups: NavGroup[] = [
     label: 'Operations',
     items: [
       { to: '/engagements', icon: Layers, label: 'Engagements' },
+      { to: '/models', icon: Cpu, label: 'Models' },
       { to: '/tasks', icon: ClipboardList, label: 'Tasks' },
       { to: '/commands', icon: Terminal, label: 'Commands' },
       { to: '/usage', icon: BarChart3, label: 'Usage' },

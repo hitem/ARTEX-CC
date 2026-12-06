@@ -501,6 +501,7 @@ func cmdServe(args []string) {
 		slog.Warn("agent scope auto-approve is on: agents can widen the enforced scope without operator approval")
 	}
 
+	var modelKey []byte
 	if keyHex := os.Getenv("ARTEX_CREDENTIAL_KEY"); keyHex != "" {
 		key, err := store.ParseCredentialKey(keyHex)
 		if err != nil {
@@ -508,6 +509,7 @@ func cmdServe(args []string) {
 			os.Exit(1)
 		}
 		s.SetCredentialKey(key)
+		modelKey = key // fork: the Models page seals with the same key (api/models.go)
 	} else {
 		slog.Warn("ARTEX_CREDENTIAL_KEY is not set; credentials will be stored in plaintext")
 	}
@@ -660,6 +662,9 @@ func cmdServe(args []string) {
 		}
 		// Fork: the CLI status line reports plan usage with this token (api/planusage.go).
 		apiOpts = append(apiOpts, api.WithPlanUsageToken(mcpToken))
+		if len(modelKey) > 0 { // fork: Models page (api/models.go)
+			apiOpts = append(apiOpts, api.WithModelKey(modelKey))
+		}
 		mcpConfig, err := api.WriteMCPConfig(*dataDir, *listen, mcpToken)
 		if err != nil {
 			slog.Error("writing mcp config failed", "err", err)

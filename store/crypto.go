@@ -62,3 +62,10 @@ func ParseCredentialKey(hexKey string) ([]byte, error) {
 	}
 	return key, nil
 }
+
+// SealSecret and OpenSecret expose the credential cipher to the API (fork addition, api/models.go:
+// model logins and API keys use the same AES-GCM and ARTEX_CREDENTIAL_KEY as engagement credentials).
+func SealSecret(key []byte, plaintext string) (string, error) { return aesGCMEncrypt(key, plaintext) }
+
+// OpenSecret reverses SealSecret.
+func OpenSecret(key []byte, sealed string) (string, error) { return aesGCMDecrypt(key, sealed) }

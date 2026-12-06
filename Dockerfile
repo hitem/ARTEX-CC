@@ -33,7 +33,10 @@ LABEL org.opencontainers.image.licenses="AGPL-3.0-only" \
 # Claude Code's Bash tool needs bash; chat agents run their commands with it.
 RUN apk add --no-cache ca-certificates nodejs npm bash iproute2 \
     && npm install -g @anthropic-ai/claude-code@latest \
+    && npm install -g @openai/codex@latest @github/copilot@latest \
     && npm cache clean --force
+# fork: the Codex CLI (OpenAI) and GitHub Copilot CLI above are for the Models page
+# (api/models.go): browser sign-ins and tests run them here; run boxes inherit them.
 # --------------------------------------------------------- pentest tools ---
 # nmap, ldapsearch, smbclient, rpcclient, curl, wget, john, netcat, socat,
 # ssh, dig, impacket, bloodhound-python, evil-winrm, nuclei, ffuf,
