@@ -7,113 +7,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Box, FileText, Globe, LayoutDashboard, Layers, PackagePlus, PenLine, Terminal, Wrench } from 'lucide-react'
 import { Badge } from '../components/ui/badge'
-import { DetailPanel, mergeTools, n, NumCell, sameDetail, Stat, ToolList, when, type Detail } from '../components/ActivityDetail'
+import { DetailPanel, duration, mergeTools, n, NumCell, RunPanel, sameDetail, Stat, ToolList, when, type Detail } from '../components/ActivityDetail'
 import { EngagementActivity } from '../components/EngagementActivity'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
-import { getOverview, getRunDetail, type OverviewRun } from '../lib/api/overview'
+import { getOverview } from '../lib/api/overview'
 import { setSelectedTask, withTask } from '../lib/engagement'
 import { cn } from '../lib/utils'
-
-const KIND_LABEL: Record<string, string> = {
-  command: 'command',
-  file_read: 'read',
-  file_write: 'write',
-  file_edit: 'edit',
-  mcp: 'artex',
-  install: 'install',
-  run: 'run',
-  web: 'web',
-  agent: 'agent',
-}
-
-function duration(start: string, stop?: string) {
-  const a = new Date(start).getTime()
-  const b = stop ? new Date(stop).getTime() : Date.now()
-  if (Number.isNaN(a) || Number.isNaN(b)) return ''
-  const m = Math.max(0, Math.round((b - a) / 60000))
-  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`
-}
-
-function RunPanel({ run, engagementName }: { run: OverviewRun; engagementName: string }) {
-  const detail = useQuery({ queryKey: ['overview-run', run.run], queryFn: () => getRunDetail(run.run), refetchInterval: run.stopped ? false : 10_000 })
-  const acts = detail.data?.activity ?? []
-  const hosts = detail.data?.hosts ?? []
-  const files = acts.filter(a => a.kind?.startsWith('file_'))
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          Run <span className="font-mono">{run.run}</span>
-          <span className="ml-2 text-sm font-normal text-muted-foreground">
-            {engagementName} · {when(run.started)} · {duration(run.started, run.stopped)} {run.stopped ? '' : '(running)'}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {detail.isError && <div className="text-sm text-destructive">{String(detail.error)}</div>}
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div>
-            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Hosts ({hosts.length})</div>
-            {hosts.length === 0 ? (
-              <div className="text-sm text-muted-foreground">No recorded requests from this run.</div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Host</TableHead><TableHead className="text-right">Requests</TableHead><TableHead className="text-right">Errors</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {hosts.map(h => (
-                    <TableRow key={h.host}>
-                      <TableCell className="font-mono text-xs">{h.host}</TableCell>
-                      <TableCell className="text-right tabular-nums">{h.requests}</TableCell>
-                      <TableCell className="text-right tabular-nums">{h.errors}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-          <div>
-            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Files read and written ({files.length})</div>
-            {files.length === 0 ? (
-              <div className="text-sm text-muted-foreground">No file access reported for this run.</div>
-            ) : (
-              <ul className="space-y-1 text-xs">
-                {files.slice(0, 100).map(f => (
-                  <li key={f.id} className="flex gap-2">
-                    <Badge variant={f.kind === 'file_read' ? 'info' : 'medium'}>{KIND_LABEL[f.kind ?? ''] ?? f.kind}</Badge>
-                    <span className="truncate font-mono" title={f.summary}>{f.summary}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-        <div>
-          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Timeline ({acts.length})</div>
-          <div className="max-h-96 overflow-auto rounded border">
-            <Table>
-              <TableHeader>
-                <TableRow><TableHead className="w-44">Time</TableHead><TableHead className="w-20">Kind</TableHead><TableHead className="w-32">Tool</TableHead><TableHead>What</TableHead></TableRow>
-              </TableHeader>
-              <TableBody>
-                {acts.map(a => (
-                  <TableRow key={a.id} className={cn(a.is_error && 'text-destructive')}>
-                    <TableCell className="text-xs text-muted-foreground">{when(a.created_at)}</TableCell>
-                    <TableCell><Badge variant="outline">{KIND_LABEL[a.kind ?? ''] ?? a.kind}</Badge></TableCell>
-                    <TableCell className="font-mono text-xs">{a.tool}</TableCell>
-                    <TableCell className="max-w-xl truncate font-mono text-xs" title={a.detail || a.summary}>{a.summary}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
 
 export default function Overview() {
   const navigate = useNavigate()

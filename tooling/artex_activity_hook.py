@@ -12,6 +12,11 @@ shows per engagement and per run:
   mcp__artex__*        kind=mcp           the artex tool and its argument names (no values)
   WebFetch/WebSearch   kind=web           the URL or query
 
+In a run box (ARTEX_AGENT_NAME set) everything is reported as agent:<name>. A session on the host
+reports only engagement work, as host:claude: artex calls, web lookups, commands that reach a run
+box or the runner, and files in the workspace's engagement folders (not tooling/, scratch or temp
+files, nor the ARTEX source).
+
 Commands that name a run (run.sh exec|install|stop <run>, artex-run-<run>) are filed under that
 run. Secrets are masked (proxy credentials in URLs, bearer tokens, *_TOKEN/*_KEY/*_PASSWORD
 assignments). The hook never blocks or slows the agent: errors are ignored, the request times out
@@ -60,6 +65,33 @@ def first_program(cmd):
     return "other"
 
 
+TARGET_CMD_RE = re.compile(r"run\.sh\s+(?:start|exec|install|stop|agent)\b|artex-run-|artex-cc-runner-1|egress\s+(?:pick|use)")
+HOST_SKIP_DIRS = ("tooling", ".claude", ".git", "node_modules")
+
+
+def host_relevant(e, cwd):
+    """A session on the host (not in a run box) works on engagements and on ARTEX itself. Only the
+    engagement part goes into the activity log: artex calls, web lookups, commands that reach a run
+    box or the runner, and files in the workspace's engagement folders. Editing ARTEX, scratch and
+    temp files stay out."""
+    kind = e["kind"]
+    if kind in ("mcp", "web"):
+        return True
+    if kind == "command":
+        return bool(TARGET_CMD_RE.search(e.get("summary", "")))
+    path = e.get("summary", "")
+    if not path:
+        return False
+    try:
+        root = os.path.normcase(os.path.realpath(cwd))
+        full = os.path.normcase(os.path.realpath(os.path.join(cwd, path)))
+        rel = os.path.relpath(full, root)
+    except (ValueError, OSError):  # another drive or a UNC path: not the workspace
+        return False
+    parts = rel.replace("\\", "/").split("/")
+    return parts[0] not in ("..", "") and parts[0] not in HOST_SKIP_DIRS and not parts[0].startswith(".") and len(parts) > 1
+
+
 def entry(ev):
     name = ev.get("tool_name", "")
     inp = ev.get("tool_input") or {}
@@ -86,7 +118,10 @@ def entry(ev):
         e = {"kind": "web", "tool": name, "summary": mask(str(inp.get("url") or inp.get("query") or ""))[:500]}
     else:
         return None
-    e.setdefault("worker", "agent:" + (os.environ.get("ARTEX_AGENT_NAME") or "claude"))
+    in_run = bool(os.environ.get("ARTEX_AGENT_NAME"))
+    if not in_run and not host_relevant(e, ev.get("cwd") or os.getcwd()):
+        return None
+    e.setdefault("worker", ("agent:" + os.environ["ARTEX_AGENT_NAME"]) if in_run else "host:claude")
     e["is_error"] = is_error
     return e
 

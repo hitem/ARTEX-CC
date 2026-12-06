@@ -655,7 +655,6 @@ export function Dashboard() {
         {currentEngagement && <EngagementModelSelect taskId={currentEngagement.id} />}
       </div>
       {currentEngagement && <LaunchPanel taskId={currentEngagement.id} />}
-      {currentEngagement && <EngagementActivity taskId={currentEngagement.id} />}
 
       {engagement.isLoading && <DashboardSkeleton />}
       {engagement.isError && (
@@ -720,6 +719,8 @@ export function Dashboard() {
             running={e.running_intents.length}
             open={e.open_intents.length}
           />
+
+          {currentEngagement && <EngagementActivity taskId={currentEngagement.id} />}
 
           <FindingsTimeline activities={activity.data ?? []} />
 
