@@ -58,7 +58,6 @@ export const navGroups: NavGroup[] = [
     label: 'Operations',
     items: [
       { to: '/engagements', icon: Layers, label: 'Engagements' },
-      { to: '/models', icon: Cpu, label: 'Models' },
       { to: '/tasks', icon: ClipboardList, label: 'Tasks' },
       { to: '/commands', icon: Terminal, label: 'Commands' },
       { to: '/usage', icon: BarChart3, label: 'Usage' },
@@ -70,6 +69,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { to: '/agents', icon: Bot, label: 'Agents' },
       { to: '/mcp-servers', icon: Plug, label: 'MCP' },
+      { to: '/models', icon: Cpu, label: 'Models' },
       { to: '/tools', icon: Wrench, label: 'Tools' },
       { to: '/intercept', icon: Radio, label: 'Intercept' },
       { to: '/logs', icon: ScrollText, label: 'Logs' },

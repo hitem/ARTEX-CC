@@ -3,7 +3,7 @@
 // stored encrypted on the server and never come back to this page.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, CheckCircle2, ExternalLink, KeyRound, LogIn, Plus, Star, Trash2, XCircle } from 'lucide-react'
+import { Bot, CheckCircle2, ExternalLink, KeyRound, LogIn, Plus, RefreshCw, Star, Trash2, XCircle } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -16,6 +16,7 @@ import {
   deleteModel,
   finishModelLogin,
   getModels,
+  refreshModels,
   setEngagementModel,
   startModelLogin,
   testModel,
@@ -109,11 +110,12 @@ function AddModel({
         base_url: kind?.base_url ? baseURL : undefined,
         secret: secret || undefined,
       }),
-    onSuccess: () => {
+    onSuccess: async created => {
       setName('')
       setModel('')
       setBaseURL('')
       setSecret('')
+      if (created.has_secret || created.base_url) await refreshModels(created.id).catch(() => undefined)
       onAdded()
     },
   })
@@ -235,9 +237,10 @@ function ModelCard({
   })
   const finish = useMutation({
     mutationFn: () => finishModelLogin(p.id, paste),
-    onSuccess: () => {
+    onSuccess: async () => {
       setLogin(null)
       setPaste('')
+      await refreshModels(p.id).catch(e => setErr(`Signed in, but the model list could not be read: ${(e as Error).message}`))
       onChange()
     },
     onError: e => {
@@ -246,6 +249,13 @@ function ModelCard({
     },
   })
   const test = useMutation({ mutationFn: () => testModel(p.id), onSettled: onChange })
+  const refreshList = useMutation({
+    mutationFn: () => refreshModels(p.id),
+    onSuccess: onChange,
+    onError: e => setErr((e as Error).message),
+  })
+  const choices = p.available ?? []
+  const canList = p.has_secret || p.kind === 'openai-compatible'
   const result = test.data ?? p.last_test
 
   return (
@@ -282,6 +292,33 @@ function ModelCard({
             )}
           </p>
         )}
+        <div className="flex max-w-xl flex-wrap items-center gap-2">
+          <Label htmlFor={`model-${p.id}`} className="text-sm">
+            Model
+          </Label>
+          <select
+            id={`model-${p.id}`}
+            className={`${selectClass} max-w-xs`}
+            value={p.model ?? ''}
+            disabled={!choices.length && !p.model}
+            onChange={e => {
+              const value = e.target.value
+              void run(() => updateModel(p.id, { model: value }))()
+            }}
+          >
+            <option value="">{p.kind === 'openai-compatible' ? 'choose a model' : 'default'}</option>
+            {p.model && !choices.some(c => c.id === p.model) && <option value={p.model}>{p.model}</option>}
+            {choices.map(c => (
+              <option key={c.id} value={c.id}>
+                {c.label ? `${c.label} (${c.id})` : c.id}
+              </option>
+            ))}
+          </select>
+          <Button variant="ghost" size="sm" disabled={!canList || refreshList.isPending} onClick={() => refreshList.mutate()}>
+            <RefreshCw className={refreshList.isPending ? 'animate-spin' : ''} /> {choices.length ? 'Refresh' : 'Get models'}
+          </Button>
+          {p.available_at && <span className="text-xs text-muted-foreground">list from {when(p.available_at)}</span>}
+        </div>
         {result && (
           <p className={`flex items-center gap-1 text-sm ${result.ok ? 'text-emerald-500' : 'text-destructive'}`}>
             {result.ok ? <CheckCircle2 className="size-4" /> : <XCircle className="size-4" />}
@@ -342,6 +379,7 @@ function ModelCard({
               onClick={run(async () => {
                 await updateModel(p.id, { secret: newKey })
                 setNewKey('')
+                await refreshModels(p.id).catch(() => undefined)
               })}
             >
               <KeyRound /> Save key

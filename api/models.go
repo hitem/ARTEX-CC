@@ -96,6 +96,9 @@ type ModelProfile struct {
 	Updated    string     `json:"updated"`
 	SignedIn   string     `json:"signed_in,omitempty"`
 	LastTest   *ModelTest `json:"last_test,omitempty"`
+	// Models this sign-in or key offers (models_list.go), fetched after sign-in and on Refresh.
+	Available   []ModelChoice `json:"available,omitempty"`
+	AvailableAt string        `json:"available_at,omitempty"`
 }
 
 // ModelTest is the result of the latest Test.
@@ -138,6 +141,7 @@ func (a *API) registerModelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/models/{id}/login/finish", a.handleModelLoginFinish)
 	mux.HandleFunc("DELETE /api/models/{id}/login", a.handleModelLoginCancel)
 	mux.HandleFunc("POST /api/models/{id}/test", a.handleModelTest)
+	mux.HandleFunc("POST /api/models/{id}/models", a.handleModelRefresh)
 }
 
 // --- storage ---------------------------------------------------------------------------------
@@ -650,7 +654,9 @@ type modelLogin struct {
 	message string
 	url     string
 	port    string
-	out     []byte
+	out     []byte // the latest output (rolling: TUIs redraw constantly)
+	token   string // Claude's token, picked out as soon as it is printed
+	refused string // the CLI said the code was not accepted
 	cmd     *exec.Cmd
 	pty     *os.File
 	home    string
@@ -771,8 +777,22 @@ func (a *API) handleModelLoginStart(w http.ResponseWriter, r *http.Request) {
 			n, err := ptyFile.Read(buf)
 			if n > 0 {
 				l.mu.Lock()
-				if len(l.out) < modelOutputCap {
-					l.out = append(l.out, buf[:n]...)
+				prev := len(l.out)
+				l.out = append(l.out, buf[:n]...)
+				// Scan the new output plus some overlap, so a token split over two reads is found.
+				from := prev - 512
+				if from < 0 {
+					from = 0
+				}
+				window := plainText(l.out[from:])
+				if l.token == "" {
+					l.token = oauthTokRE.FindString(window)
+				}
+				if l.refused == "" && strings.Contains(window, "OAuth error") {
+					l.refused = "Claude did not accept the code. Codes work once and only for the latest sign-in: press Sign in again and paste the new code."
+				}
+				if len(l.out) > modelOutputCap {
+					l.out = append([]byte(nil), l.out[len(l.out)-modelOutputCap:]...)
 				}
 				if l.url == "" {
 					if u := signInURL(l.kind, l.out); u != "" {
@@ -898,26 +918,29 @@ func (a *API) finishModelLogin(l *modelLogin, input, port string) (secret, kind 
 		if _, err := l.pty.WriteString(input + "\r"); err != nil {
 			return "", "", err
 		}
-		deadline := time.After(90 * time.Second)
+		deadline := time.After(60 * time.Second)
 		for {
 			l.mu.Lock()
-			tok := oauthTokRE.FindString(plainText(l.out))
+			tok, refused := l.token, l.refused
 			l.mu.Unlock()
 			if tok != "" {
 				return tok, "token", nil
 			}
+			if refused != "" {
+				return "", "", errors.New(refused)
+			}
 			select {
 			case <-deadline:
-				return "", "", errors.New("Claude did not return a token: " + l.maskedOutput())
+				return "", "", errors.New("Claude did not return a token within a minute: " + l.maskedOutput())
 			case <-l.exited:
 				l.mu.Lock()
-				tok = oauthTokRE.FindString(plainText(l.out))
+				tok = l.token
 				l.mu.Unlock()
 				if tok != "" {
 					return tok, "token", nil
 				}
 				return "", "", errors.New("the sign-in ended without a token: " + l.maskedOutput())
-			case <-time.After(300 * time.Millisecond):
+			case <-time.After(250 * time.Millisecond):
 			}
 		}
 	case "codex-login", "copilot-login":

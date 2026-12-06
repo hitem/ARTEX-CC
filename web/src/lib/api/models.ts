@@ -31,6 +31,8 @@ export interface ModelProfile {
   last_test?: ModelTest
   has_secret: boolean
   exception?: string
+  available?: { id: string; label?: string }[]
+  available_at?: string
 }
 
 export interface ModelsState {
@@ -98,3 +100,5 @@ export const cancelModelLogin = (id: string) =>
 export const testModel = (id: string) => request<ModelTest>(`/api/models/${encodeURIComponent(id)}/test`, json('POST'))
 export const setEngagementModel = (taskId: number, profileId: string) =>
   request<{ engagements: Record<string, string> }>('/api/models/engagement', json('PUT', { task_id: taskId, profile_id: profileId }))
+export const refreshModels = (id: string) =>
+  request<ModelProfile>(`/api/models/${encodeURIComponent(id)}/models`, json('POST'))

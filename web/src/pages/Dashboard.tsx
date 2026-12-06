@@ -20,6 +20,8 @@ import { Badge, severityVariant } from '../components/ui/badge'
 import { getEngagement, getActivity, getAssets } from '../lib/api'
 import { cn } from '../lib/utils'
 import { StatusBadge } from '../components/StatusBadge'
+import { EngagementModelSelect } from '../components/EngagementModelSelect'
+import { useCurrentEngagement } from '../lib/engagement'
 import type { Activity, EngagementData, GraphNode, IntentSummary, UnownedWarning, UnrestoredChange } from '../lib/types'
 
 function relativeTime(iso: string): string {
@@ -612,6 +614,7 @@ const ACTIVITY_PAGE_SIZE = 20
 
 export function Dashboard() {
   const [activityLimit, setActivityLimit] = useState(ACTIVITY_PAGE_SIZE)
+  const { current: currentEngagement } = useCurrentEngagement()
 
   const engagement = useQuery({
     queryKey: ['engagement'],
@@ -645,7 +648,10 @@ export function Dashboard() {
 
   return (
     <div className="space-y-4 md:space-y-6 p-3 md:p-6">
-      <h1 className="text-lg md:text-2xl font-semibold text-foreground">Dashboard</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-lg md:text-2xl font-semibold text-foreground">Dashboard</h1>
+        {currentEngagement && <EngagementModelSelect taskId={currentEngagement.id} />}
+      </div>
 
       {engagement.isLoading && <DashboardSkeleton />}
       {engagement.isError && (

@@ -175,8 +175,12 @@ if [ "$1" = setup-token ]; then
   [ -t 0 ] || { echo "not a terminal"; exit 3; }
   printf 'Use the URL below to sign in\r\n\033]8;id=1;https://claude.ai/oauth/authorize?code=true&state=s\007link\033]8;;\007\r\nPaste code here if prompted\r\n'
   read code
-  [ "$code" = "good-code#state" ] || { echo "bad code"; exit 1; }
-  printf 'Your OAuth token: sk-ant-oat01-FAKEFAKEFAKEFAKEFAKEFAKE_1234\r\n' # leakcheck:allow (fake test value)
+  if [ "$code" != "good-code#state" ]; then
+    printf 'OAuth error: That code was not accepted. Press Enter to retry\r\n'; sleep 30; exit 1
+  fi
+  # a TUI redraws its spinner over and over before the token appears (well over the 64 KB buffer)
+  i=0; while [ $i -lt 2000 ]; do printf '\033[2K\r* Finishing sign-in %050d' $i; i=$((i+1)); done
+  printf '\r\nYour OAuth token: sk-ant-oat01-FAKEFAKEFAKEFAKEFAKEFAKE_1234\r\n' # leakcheck:allow (fake test value)
   sleep 30
 fi
 if [ "$1" = -p ]; then
@@ -198,7 +202,14 @@ fi
 	if rec := modelReq(t, h, "POST", "/api/models/"+p.ID+"/login/finish", `{"input":"evil\ncode"}`); rec.Code == http.StatusOK {
 		t.Fatal("multi-line input accepted")
 	}
-	// the failed attempt ended the session; a fresh one works
+	// a code Claude refuses fails at once, with a clear message
+	modelReq(t, h, "POST", "/api/models/"+p.ID+"/login", "")
+	began := time.Now()
+	rec = modelReq(t, h, "POST", "/api/models/"+p.ID+"/login/finish", `{"input":"wrong-code#state"}`)
+	if rec.Code == http.StatusOK || !strings.Contains(rec.Body.String(), "did not accept the code") || time.Since(began) > 10*time.Second {
+		t.Fatalf("refused code: %d %s after %s", rec.Code, rec.Body, time.Since(began))
+	}
+	// the failed attempts ended their sessions; a fresh one works, even after lots of output
 	modelReq(t, h, "POST", "/api/models/"+p.ID+"/login", "")
 	rec = modelReq(t, h, "POST", "/api/models/"+p.ID+"/login/finish", `{"input":"good-code#state"}`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
@@ -281,3 +292,5 @@ elif sys.argv[1:2] == ["exec"]:
 		t.Fatalf("refreshed sign-in not stored: %q %v", plain, err)
 	}
 }
+
+func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
