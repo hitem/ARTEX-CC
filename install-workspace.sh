@@ -49,7 +49,7 @@ copy() { # $1=repo-relative source, $2=destination
   cp "$REPO/$1" "$2"; echo "    copy    ${2#"$WS"/}"
 }
 echo "[*] host helpers"
-for f in artex_call.py artex_upload_evidence.py artex_snapshot.py finding_check.py; do copy "tooling/$f" "$WS/tooling/$f"; done
+for f in artex_call.py artex_upload_evidence.py artex_snapshot.py finding_check.py artex_activity_hook.py; do copy "tooling/$f" "$WS/tooling/$f"; done
 
 # Escape a value for the replacement side of sed s|...|...|: a Windows path's
 # backslashes (\A, \_, \a ...) would otherwise be eaten.

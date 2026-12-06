@@ -25,6 +25,14 @@ echo "== nuclei templates (official projectdiscovery/nuclei-templates)"
 # may not be up yet: drop the proxy that `egress` set in an earlier run; egress sets it again below.
 sed -i '/^# artex-egress-begin/,/^# artex-egress-end/d' /root/.config/nuclei/config.yaml 2>/dev/null
 nuclei -update-templates 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | tail -2
+# Self-repair: an interrupted update can leave the folder without templates while nuclei's version
+# file still says "up to date", so later updates download nothing. Then clear both and fetch again.
+if [ "$(find "$T/nuclei-templates/" -name '*.yaml' 2>/dev/null | head -2000 | wc -l)" -lt 1000 ]; then
+  echo "[!] nuclei templates missing or incomplete: downloading them again"
+  find "$T/nuclei-templates" -mindepth 1 -delete 2>/dev/null
+  rm -f /root/.config/nuclei/.templates-config.json
+  nuclei -update-templates 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | tail -2
+fi
 # nuclei does not load templates through the /root/nuclei-templates symlink (tag and automatic
 # scans then run zero templates without an error): point its config at the real folder.
 sed -i "s#\"/root/nuclei-templates#\"$T/nuclei-templates#g" /root/.config/nuclei/.templates-config.json 2>/dev/null
@@ -114,6 +122,20 @@ ip.thc.org
 *.oast.me
 # Microsoft 365 tenant lookups (recon_dns)
 login.microsoftonline.com
+EOF
+# Package sources for install-tool in run boxes (tooling/run), added once to older lists too.
+grep -q '^# Package sources (install-tool' "$T/scope-allow.txt" || cat >> "$T/scope-allow.txt" <<'EOF'
+# Package sources (install-tool in run boxes): official registries and project releases only
+dl-cdn.alpinelinux.org
+pypi.org
+files.pythonhosted.org
+registry.npmjs.org
+proxy.golang.org
+sum.golang.org
+api.github.com
+github.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
 EOF
 chmod 644 "$T/scope-allow.txt"
 echo "scope allow list: $(grep -cvE '^\s*(#|$)' "$T/scope-allow.txt") entries"
