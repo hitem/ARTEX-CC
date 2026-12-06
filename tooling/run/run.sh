@@ -19,9 +19,11 @@
 # Agent runs (Claude Code inside the run box; start the run with --agent):
 #   run.sh agent <id> --task "..." | --task-file F | --interactive  [--max-turns N] [--model M]
 #   run.sh agent-log <id> [lines]         what the agent did (transcript in /work/agent/)
+#   run.sh agent-login <id>               sign Claude in inside the box (browser login; the login
+#                                         lives only in the box and is signed out at stop/discard)
 #   run.sh agent-token <id>               new run token, e.g. after an artex restart
-# The agent's Claude credential comes from ~/.config/artex-cc/claude-oauth-token (from
-# `claude setup-token`) or ~/.config/artex-cc/anthropic-api-key. Inside the box it uses a run
+# Claude credential: agent-login per run (nothing stored on the host), or, for unattended runs,
+# ~/.config/artex-cc/claude-oauth-token (`claude setup-token`) or anthropic-api-key. Inside the box it uses a run
 # token for artex (only while the run lives, no tools outside the engagement), asks for tools with
 # request-install, and its rules are /etc/artex-agent/rules.md (from tooling/run/agent-rules.md).
 #
@@ -207,9 +209,16 @@ claude_auth() {  # exports the agent's Claude credential from ~/.config/artex-cc
   elif [ -r "$d/anthropic-api-key" ]; then
     ANTHROPIC_API_KEY="$(tr -d '\r\n' < "$d/anthropic-api-key")"; export ANTHROPIC_API_KEY
     echo ANTHROPIC_API_KEY
-  else
-    die "no Claude credential: save the output of 'claude setup-token' in $d/claude-oauth-token (chmod 600)"
-  fi
+  fi  # neither: the agent uses a login made inside the box with run.sh agent-login
+}
+
+cmd_agent_login() {  # run.sh agent-login <id>: sign Claude Code in inside the box (browser login, nothing on the host)
+  local id="${1:-}"; need_run "$id"
+  local b; b="$(box "$id")"
+  [ "$(docker inspect -f '{{index .Config.Labels "artex.run.agent"}}' "$b")" = 1 ] || die "run $id was not started with --agent"
+  echo "run: open the link Claude prints in your browser, sign in, and paste the code back here."
+  echo "run: the login stays inside this run box and is signed out and deleted with it (stop/discard)."
+  docker exec -it -u "$UID_TOOL:$UID_TOOL" -w /work "$b" claude auth login
 }
 
 cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive) [--max-turns N] [--model M]
@@ -230,6 +239,10 @@ cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive
   [ -n "$task" ] || [ -n "$interactive" ] || die "give --task, --task-file or --interactive"
   local cred; cred="$(claude_auth)" || exit 1
   claude_auth >/dev/null
+  if [ -z "$cred" ]; then
+    docker exec -u "$UID_TOOL:$UID_TOOL" "$b" sh -c 'test -f "$HOME/.claude/.credentials.json"' \
+      || die "Claude is not signed in in run $id: run 'run.sh agent-login $id' first (browser login, kept only in the box)"
+  fi
   if [ -n "$task" ]; then
     printf '%s\n' "$task" | docker exec -i -u "$UID_TOOL:$UID_TOOL" "$b" sh -c 'cat > /work/.artex/task.md'
   fi
@@ -240,10 +253,10 @@ cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive
   api_post /api/activity/ingest "$(json task_id "$(task_of "$id")" worker "$id" kind agent tool claude \
     summary "agent started in run $id${interactive:+ (interactive)}" detail "${task:0:2000}")"
   if [ -n "$interactive" ]; then
-    docker exec -it -u "$UID_TOOL:$UID_TOOL" -w /work -e "$cred" "$b" sh -c "$inner"
+    docker exec -it -u "$UID_TOOL:$UID_TOOL" -w /work ${cred:+-e "$cred"} "$b" sh -c "$inner"
   else
     case "$maxturns" in ''|*[!0-9]*) [ -z "$maxturns" ] || die "--max-turns needs a number" ;; esac
-    docker exec -d -u "$UID_TOOL:$UID_TOOL" -w /work -e "$cred" "$b" sh -c \
+    docker exec -d -u "$UID_TOOL:$UID_TOOL" -w /work ${cred:+-e "$cred"} "$b" sh -c \
       "$inner -p \"\$(cat /work/.artex/task.md)\" --output-format stream-json --verbose ${maxturns:+--max-turns $maxturns} \
        > /work/agent/transcript.jsonl 2> /work/agent/stderr.log"
     echo "run: agent started in run $id; follow it with run.sh agent-log $id"
@@ -413,6 +426,11 @@ cmd_stop() {
 }
 
 remove_run() {
+  # An agent box may hold a Claude login made with agent-login: sign it out before the box goes.
+  if [ "$(docker inspect -f '{{index .Config.Labels "artex.run.agent"}}' "$(box "$1")" 2>/dev/null)" = 1 ]; then
+    docker exec -u "$UID_TOOL:$UID_TOOL" "$(box "$1")" sh -c \
+      'test -f "$HOME/.claude/.credentials.json" && timeout 30 claude auth logout' >/dev/null 2>&1 || true
+  fi
   docker rm -f "$(box "$1")" "$(net "$1")" >/dev/null 2>&1 || true
 }
 
@@ -442,6 +460,7 @@ case "${1:-}" in
   _agentd) shift; cmd_agentd "$@" ;;
   agent) shift; cmd_agent "$@" ;;
   agent-log) shift; cmd_agent_log "$@" ;;
+  agent-login) shift; cmd_agent_login "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
-  *) sed -n '2,31p' "$0"; exit 1 ;;
+  *) sed -n '2,33p' "$0"; exit 1 ;;
 esac
