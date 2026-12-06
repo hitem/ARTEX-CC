@@ -2,7 +2,11 @@
 # run.sh: disposable run boxes (fork addition, tooling/run). Run in WSL / on the Docker host.
 #
 #   run.sh build                          build the run box image (artex-cc-run:local)
-#   run.sh start <label> [engagement]     new run: its own firewall (netguard) + run box; prints the id
+#   run.sh start <label> [task_id] [--minutes N] [--max-commands N] [--out <run folder>]
+#                                         new run: its own firewall (netguard) + run box; prints the id.
+#                                         --minutes: stop and collect (into --out, default
+#                                         ~/artex-runs) when the time is up; --max-commands: exec
+#                                         refuses commands after N
 #   run.sh exec <id> <command...>         run a command in the box as the unprivileged tool user, in /work
 #   run.sh install <id> <manager> <name> --reason "<why>" [--version V] [--confirm-name]
 #                                         install a tool from its official source (install-tool.py -h)
@@ -88,14 +92,27 @@ cmd_build() {
 }
 
 cmd_start() {
-  local label="${1:-}" eng="${2:-}"
-  [ -n "$label" ] || die "usage: run.sh start <label> [engagement]"
+  local pos=() minutes="" maxcmd="" out="$HOME/artex-runs"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --minutes) minutes="${2:-}"; shift 2 ;;
+      --max-commands) maxcmd="${2:-}"; shift 2 ;;
+      --out) out="${2:-}"; shift 2 ;;
+      *) pos+=("$1"); shift ;;
+    esac
+  done
+  local label="${pos[0]:-}" eng="${pos[1]:-}"
+  [ -n "$label" ] || die "usage: run.sh start <label> [task_id] [--minutes N] [--max-commands N] [--out <run folder>]"
+  case "$minutes" in ''|*[!0-9]*) [ -z "$minutes" ] || die "--minutes needs a number" ;; esac
+  case "$maxcmd" in ''|*[!0-9]*) [ -z "$maxcmd" ] || die "--max-commands needs a number" ;; esac
   label="$(echo "$label" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9-' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-30)"
   docker image inspect "$IMAGE" >/dev/null 2>&1 || cmd_build
   docker network inspect "$NETWORK" >/dev/null 2>&1 || die "network $NETWORK missing: is the artex stack up?"
   local id; id="$(date +%Y%m%d-%H%M%S)-$label"
   local started; started="$(date -Iseconds)"
-  local labels=(--label "artex.run=$id" --label "artex.run.engagement=$eng" --label "artex.run.started=$started")
+  local deadline=""; [ -n "$minutes" ] && deadline="$(date -Iseconds -d "+$minutes minutes")"
+  local labels=(--label "artex.run=$id" --label "artex.run.engagement=$eng" --label "artex.run.started=$started"
+    --label "artex.run.deadline=$deadline" --label "artex.run.max-commands=$maxcmd")
 
   docker run -d --name "$(net "$id")" "${labels[@]}" --label artex.run.role=netguard \
     --network "$NETWORK" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
@@ -127,16 +144,40 @@ cmd_start() {
     sleep 1
   done
   local ip; ip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$NETWORK\"}}{{.IPAddress}}{{end}}" "$(net "$id")")"
-  api_post /api/runs "$(json action start run "$id" label "$label" ip "$ip" task_id "$(task_of "$id")")"
+  api_post /api/runs "$(json action start run "$id" label "$label" ip "$ip" task_id "$(task_of "$id")" \
+    note "${minutes:+time limit ${minutes}m}${maxcmd:+ command limit $maxcmd}")"
+  if [ -n "$minutes" ]; then
+    # Watchdog: collects and deletes the run when the time is up (unless it was stopped before).
+    setsid nohup bash "$HERE/run.sh" _watch "$id" "$deadline" "$out" >/dev/null 2>&1 < /dev/null &
+  fi
   echo "$id"
-  echo "run: started run $id (engagement: ${eng:-not set}). Use: run.sh exec $id <command>; stop with run.sh stop $id <run folder>" >&2
+  echo "run: started run $id (engagement: ${eng:-not set}${minutes:+, stops at $deadline}${maxcmd:+, max $maxcmd commands})." \
+    "Use: run.sh exec $id <command>; stop with run.sh stop $id <run folder>" >&2
+}
+
+cmd_watch() {  # internal: $1 = run, $2 = deadline, $3 = run folder
+  local id="$1" deadline="$2" out="$3" end
+  end="$(date -d "$deadline" +%s)"
+  while [ "$(date +%s)" -lt "$end" ]; do
+    docker inspect "$(box "$id")" >/dev/null 2>&1 || exit 0   # stopped by hand
+    sleep 10
+  done
+  docker inspect "$(box "$id")" >/dev/null 2>&1 || exit 0
+  STOP_NOTE="time limit reached" cmd_stop "$id" "$out" >> "$HOME/artex-runs/watchdog.log" 2>&1 || true
 }
 
 cmd_exec() {
   local id="${1:-}"; need_run "$id"; shift
   [ "$#" -gt 0 ] || die "usage: run.sh exec <id> <command...>"
+  local b; b="$(box "$id")"
+  local max; max="$(docker inspect -f '{{index .Config.Labels "artex.run.max-commands"}}' "$b")"
+  if [ -n "$max" ]; then
+    # The counter lives in the box, writable by root only, so a command cannot reset it.
+    local used; used="$(docker exec -u 0 "$b" sh -c 'f=/var/log/artex-run/commands; n=$(cat $f 2>/dev/null || echo 0); echo $((n + 1)) > $f; echo $n')"
+    [ "$used" -lt "$max" ] || die "run $id has used its $max commands (--max-commands); stop it with run.sh stop"
+  fi
   local t=(); [ -t 0 ] && [ -t 1 ] && t=(-it)
-  docker exec "${t[@]}" -u "$UID_TOOL:$UID_TOOL" -w /work "$(box "$id")" "$@"
+  docker exec "${t[@]}" -u "$UID_TOOL:$UID_TOOL" -w /work "$b" "$@"
 }
 
 cmd_install() {
@@ -201,6 +242,8 @@ cmd_stop() {
     echo "stopped:    $(date -Iseconds)"
     echo "image:      $IMAGE $(docker inspect -f '{{.Image}}' "$b")"
     echo "fork:       $(git -C "$CLONE" rev-parse --short HEAD 2>/dev/null || echo '?')"
+    echo "limits:     time $(docker inspect -f '{{index .Config.Labels "artex.run.deadline"}}' "$b" | sed 's/^$/none/'), commands $(docker inspect -f '{{index .Config.Labels "artex.run.max-commands"}}' "$b" | sed 's/^$/none/') (exec attempts, refused ones included: $(docker exec "$b" cat /var/log/artex-run/commands 2>/dev/null || echo 'not counted'))"
+    echo "stop:       ${STOP_NOTE:-by hand}"
     echo
     echo "# files in /work at stop (size, sha256)"
     ( cd "$out/work" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | while read -r h f; do
@@ -209,7 +252,7 @@ cmd_stop() {
   local ninst nfiles
   ninst="$(grep -c '"result": "installed"' "$out/installs.jsonl" 2>/dev/null || true)"
   nfiles="$(find "$out/work" -type f | wc -l)"
-  api_post /api/runs "$(json action stop run "$id" installs "${ninst:-0}" files "$nfiles" note "collected in $out")"
+  api_post /api/runs "$(json action stop run "$id" installs "${ninst:-0}" files "$nfiles" note "${STOP_NOTE:-stopped by hand}; collected in $out")"
   remove_run "$id"
   echo "run: run $id collected in $out and deleted"
 }
@@ -228,7 +271,7 @@ cmd_discard() {
 
 cmd_list() {
   docker ps -a --filter label=artex.run.role=box \
-    --format 'table {{.Label "artex.run"}}\t{{.Label "artex.run.engagement"}}\t{{.Status}}\t{{.Label "artex.run.started"}}'
+    --format 'table {{.Label "artex.run"}}\t{{.Label "artex.run.engagement"}}\t{{.Status}}\t{{.Label "artex.run.started"}}\t{{.Label "artex.run.deadline"}}\t{{.Label "artex.run.max-commands"}}'
 }
 
 case "${1:-}" in
@@ -240,5 +283,6 @@ case "${1:-}" in
   stop) shift; cmd_stop "$@" ;;
   discard) shift; cmd_discard "$@" ;;
   list) shift; cmd_list ;;
+  _watch) shift; mkdir -p "$HOME/artex-runs"; cmd_watch "$@" ;;
   *) sed -n '2,20p' "$0"; exit 1 ;;
 esac
