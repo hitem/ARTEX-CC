@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 
+vi.mock('../../components/LaunchPanel', () => ({ LaunchPanel: () => <div>run controls</div> }))
+
 vi.mock('../../lib/api/overview', () => ({
   getOverview: vi.fn(async () => ({
     totals: { requests: 120, command: 9, runs: 1 },
@@ -60,14 +62,23 @@ describe('Overview', () => {
     expect(screen.getAllByText('/work/report.md').length).toBeGreaterThan(0)
   })
 
-  it('narrows to one engagement when its row is clicked and shows its numbers under the row', async () => {
+  it('narrows to one engagement when its row is clicked and shows its details below', async () => {
     renderPage()
     fireEvent.click(await screen.findByText('#2 example.com web test'))
     expect(screen.getByText('All engagements', { selector: 'button' })).toBeInTheDocument()
-    expect(screen.getByText(/click a number for the list behind it/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Open dashboard/ })).toBeInTheDocument()
-    fireEvent.click(screen.getByText('#3 example.org recon'))
-    expect(screen.getByText(/No runs yet/)).toBeInTheDocument()
+    expect(screen.getByText('run controls')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Network/ })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getAllByText('#3 example.org recon')[0])
+    fireEvent.click(screen.getByRole('tab', { name: /Runs/ }))
+    expect(screen.getByText('No runs for this engagement yet.')).toBeInTheDocument()
+  })
+
+  it('opens the details on the tab of the number clicked in a row', async () => {
+    renderPage()
+    await screen.findByText('#2 example.com web test')
+    fireEvent.click(screen.getByRole('button', { name: '9' }))
+    expect(screen.getByRole('tab', { name: /Commands/ })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('opens the engagement dashboard with the button next to its name', async () => {

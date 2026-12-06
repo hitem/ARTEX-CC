@@ -2,24 +2,30 @@
 // Data: /api/overview and /api/overview/run (api/runs.go). Requests come from the recording
 // proxy's tags (traffic/tags.go); commands, files and installs from the activity log, which the
 // agents' hooks and tooling/run/run.sh fill.
-import { Fragment, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Box, FileText, Globe, LayoutDashboard, Layers, PackagePlus, PenLine, Terminal, Wrench } from 'lucide-react'
+import { Box, ChevronLeft, ChevronRight, FileText, Globe, LayoutDashboard, Layers, PackagePlus, PenLine, Terminal, Wrench } from 'lucide-react'
 import { Badge } from '../components/ui/badge'
 import { DetailPanel, duration, mergeTools, n, NumCell, RunPanel, sameDetail, Stat, ToolList, when, type Detail } from '../components/ActivityDetail'
-import { EngagementActivity } from '../components/EngagementActivity'
+import { EngagementActivity, type ActivityTab } from '../components/EngagementActivity'
+import { LaunchPanel } from '../components/LaunchPanel'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 import { getOverview } from '../lib/api/overview'
 import { setSelectedTask, withTask } from '../lib/engagement'
 import { cn } from '../lib/utils'
 
+const PAGE = 15
+
 export default function Overview() {
   const navigate = useNavigate()
   const location = useLocation()
   const q = useQuery({ queryKey: ['overview'], queryFn: getOverview, refetchInterval: 15_000 })
   const [eng, setEng] = useState<number | null>(null)
+  const [engTab, setEngTab] = useState<ActivityTab>('requests')
+  const [page, setPage] = useState(0)
+  const selRef = useRef<HTMLDivElement>(null)
   const [runId, setRunId] = useState<string | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const show = (d: Detail) => setDetail(cur => (sameDetail(cur, d) ? null : d))
@@ -33,6 +39,19 @@ export default function Overview() {
   const sum = (k: string) => shown.reduce((s, e) => s + (e.activity?.[k] ?? 0), 0)
   const requests = eng === null ? q.data?.totals.requests ?? 0 : shown.reduce((s, e) => s + e.requests, 0)
   const selectedRun = shownRuns.find(r => r.run === runId)
+
+  const pages = Math.max(1, Math.ceil(engagements.length / PAGE))
+  const pageEngs = engagements.slice(page * PAGE, page * PAGE + PAGE)
+  const selected = eng === null ? undefined : engagements.find(e => e.task_id === eng)
+  const select = (id: number | null, tab: ActivityTab = 'requests') => {
+    setEng(id)
+    setEngTab(tab)
+    setRunId(null)
+    setDetail(null)
+  }
+  useEffect(() => {
+    if (eng !== null) selRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [eng, engTab])
 
   const openDashboard = (id: number) => {
     setSelectedTask(id)
@@ -53,7 +72,7 @@ export default function Overview() {
         </div>
         {eng !== null && (
           <div className="flex gap-2">
-            <button className="rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => { setEng(null); setRunId(null) }}>All engagements</button>
+            <button className="rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => select(null)}>All engagements</button>
             <button className="rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => openDashboard(eng)}>Open its dashboard</button>
           </div>
         )}
@@ -96,12 +115,12 @@ export default function Overview() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {engagements.map(e => (
-                <Fragment key={e.task_id}>
+              {pageEngs.map(e => (
                 <TableRow
+                  key={e.task_id}
                   className={cn('cursor-pointer', eng === e.task_id && 'bg-muted')}
-                  onClick={() => { setEng(eng === e.task_id ? null : e.task_id); setRunId(null) }}
-                  title={eng === e.task_id ? 'Show all engagements again' : 'Show this engagement here'}
+                  onClick={() => select(eng === e.task_id ? null : e.task_id)}
+                  title={eng === e.task_id ? 'Show all engagements again' : 'Show this engagement below'}
                 >
                   <TableCell className="max-w-xs truncate" title={e.name}>
                     <button
@@ -136,35 +155,75 @@ export default function Overview() {
                       n(e.findings)
                     )}
                   </TableCell>
-                  <NumCell value={e.requests} onClick={() => show({ kind: 'requests', task: e.task_id })} />
+                  <NumCell value={e.requests} onClick={() => select(e.task_id, 'requests')} />
                   <TableCell className="text-right tabular-nums">{n(e.errors)}</TableCell>
-                  <NumCell value={e.activity?.command} onClick={() => show({ kind: 'command', task: e.task_id })} />
-                  <NumCell value={e.activity?.file_read} onClick={() => show({ kind: 'file_read', task: e.task_id })} />
-                  <NumCell value={(e.activity?.file_write ?? 0) + (e.activity?.file_edit ?? 0)} onClick={() => show({ kind: 'file_write', task: e.task_id })} />
-                  <NumCell value={e.activity?.install} onClick={() => show({ kind: 'install', task: e.task_id })} />
+                  <NumCell value={e.activity?.command} onClick={() => select(e.task_id, 'command')} />
+                  <NumCell value={e.activity?.file_read} onClick={() => select(e.task_id, 'file_read')} />
+                  <NumCell value={(e.activity?.file_write ?? 0) + (e.activity?.file_edit ?? 0)} onClick={() => select(e.task_id, 'file_write')} />
+                  <NumCell value={e.activity?.install} onClick={() => select(e.task_id, 'install')} />
                   <TableCell className="text-right tabular-nums">{n(e.runs)}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{when(e.last)}</TableCell>
                 </TableRow>
-                {eng === e.task_id && (
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={11} className="bg-muted/30 p-4 whitespace-normal">
-                      <div className="mb-3 flex items-center justify-between gap-2">
-                        <span className="text-sm text-muted-foreground">#{e.task_id} {e.name}: click a number for the list behind it</span>
-                        <button className="flex items-center gap-1 rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => openDashboard(e.task_id)}>
-                          <LayoutDashboard className="size-4" /> Open dashboard
-                        </button>
-                      </div>
-                      <EngagementActivity taskId={e.task_id} compact />
-                    </TableCell>
-                  </TableRow>
-                )}
-                </Fragment>
               ))}
             </TableBody>
           </Table>
+          {pages > 1 && (
+            <nav className="mt-3 flex items-center justify-end gap-1 text-sm" aria-label="Engagement pages">
+              <button className="rounded border p-1 hover:bg-muted disabled:opacity-40" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page">
+                <ChevronLeft className="size-4" />
+              </button>
+              {Array.from({ length: pages }, (_, i) => (
+                <button
+                  key={i}
+                  className={cn('min-w-8 rounded border px-2 py-0.5 hover:bg-muted', i === page && 'bg-primary/15 font-medium text-primary')}
+                  aria-current={i === page ? 'page' : undefined}
+                  onClick={() => setPage(i)}
+                >
+                  {i + 1}
+                </button>
+              ))}
+              <button className="rounded border p-1 hover:bg-muted disabled:opacity-40" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} aria-label="Next page">
+                <ChevronRight className="size-4" />
+              </button>
+            </nav>
+          )}
         </CardContent>
       </Card>
 
+      {selected && (
+        <div ref={selRef}>
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex flex-wrap items-center gap-2">
+                #{selected.task_id} {selected.name}
+                <Badge variant="outline">{selected.status || '—'}</Badge>
+                {q.data?.active_task_id === selected.task_id && <Badge variant="get">active</Badge>}
+                <button
+                  className="text-sm font-normal text-muted-foreground underline-offset-2 hover:underline"
+                  onClick={() => {
+                    setSelectedTask(selected.task_id)
+                    navigate(withTask('/findings', location.search, selected.task_id))
+                  }}
+                >
+                  {n(selected.findings)} findings
+                </button>
+              </CardTitle>
+              <div className="flex gap-2">
+                <button className="flex items-center gap-1 rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => openDashboard(selected.task_id)}>
+                  <LayoutDashboard className="size-4" /> Open dashboard
+                </button>
+                <button className="rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => select(null)}>Close</button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <LaunchPanel taskId={selected.task_id} />
+              <EngagementActivity key={`${selected.task_id}:${engTab}`} taskId={selected.task_id} initialTab={engTab} compact />
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {eng === null && (
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader><CardTitle>Runs</CardTitle></CardHeader>
@@ -213,8 +272,9 @@ export default function Overview() {
           </CardContent>
         </Card>
       </div>
+      )}
 
-      {selectedRun && <RunPanel run={selectedRun} engagementName={names.get(selectedRun.task_id) ?? `#${selectedRun.task_id}`} />}
+      {eng === null && selectedRun && <RunPanel run={selectedRun} engagementName={names.get(selectedRun.task_id) ?? `#${selectedRun.task_id}`} />}
     </div>
   )
 }

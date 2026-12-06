@@ -11,11 +11,12 @@ import { DetailList, duration, n, RunPanel, ToolList, when } from './ActivityDet
 import { getOverview, type DetailKind } from '../lib/api/overview'
 import { cn } from '../lib/utils'
 
-type Tab = DetailKind | 'runs' | 'tools'
+export type ActivityTab = DetailKind | 'runs' | 'tools'
+type Tab = ActivityTab
 
-export function EngagementActivity({ taskId, compact = false }: { taskId: number; compact?: boolean }) {
+export function EngagementActivity({ taskId, compact = false, initialTab = 'requests' }: { taskId: number; compact?: boolean; initialTab?: ActivityTab }) {
   const q = useQuery({ queryKey: ['overview'], queryFn: getOverview, refetchInterval: 15_000 })
-  const [tab, setTab] = useState<Tab>('requests')
+  const [tab, setTab] = useState<Tab>(initialTab)
   const [tool, setTool] = useState<string | undefined>()
   const [runId, setRunId] = useState<string | null>(null)
   const e = q.data?.engagements?.find(x => x.task_id === taskId)
