@@ -3,7 +3,7 @@
 // stored encrypted on the server and never come back to this page.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, CheckCircle2, ExternalLink, KeyRound, LogIn, Plus, RefreshCw, Star, Trash2, XCircle } from 'lucide-react'
+import { Bot, CheckCircle2, ExternalLink, KeyRound, LogIn, Pencil, Plus, RefreshCw, Star, Trash2, XCircle } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -202,6 +202,11 @@ function AddModel({
   )
 }
 
+// The user's favourite models, shown in orange in the model list: Sonnet 5 (5.0) and Opus 4.8,
+// with or without a date suffix (claude-sonnet-5-20261001). Not Sonnet 5.5 or Opus 4.8x.
+const FAVOURITE = /^claude-(sonnet-5|opus-4-8)(-\d{8})?$/
+const FAV_STYLE = { color: '#f97316', fontWeight: 600 }
+
 function ModelCard({
   profile: p,
   kind,
@@ -263,6 +268,17 @@ function ModelCard({
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 text-base">
           <Bot className="size-4" /> {p.name}
+          <button
+            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label={`Rename ${p.name}`}
+            title="Rename"
+            onClick={() => {
+              const name = window.prompt('Name for this model', p.name)?.trim()
+              if (name && name !== p.name) void run(() => updateModel(p.id, { name }))()
+            }}
+          >
+            <Pencil className="size-3.5" />
+          </button>
           {p.default && (
             <Badge variant="low" className="gap-1">
               <Star className="size-3" /> default
@@ -299,6 +315,7 @@ function ModelCard({
           <select
             id={`model-${p.id}`}
             className={`${selectClass} max-w-xs`}
+            style={FAVOURITE.test(p.model ?? '') ? FAV_STYLE : undefined}
             value={p.model ?? ''}
             disabled={!choices.length && !p.model}
             onChange={e => {
@@ -309,7 +326,7 @@ function ModelCard({
             <option value="">{p.kind === 'openai-compatible' ? 'choose a model' : 'default'}</option>
             {p.model && !choices.some(c => c.id === p.model) && <option value={p.model}>{p.model}</option>}
             {choices.map(c => (
-              <option key={c.id} value={c.id}>
+              <option key={c.id} value={c.id} style={FAVOURITE.test(c.id) ? FAV_STYLE : undefined} className={FAVOURITE.test(c.id) ? undefined : 'font-normal text-foreground'}>
                 {c.label ? `${c.label} (${c.id})` : c.id}
               </option>
             ))}
