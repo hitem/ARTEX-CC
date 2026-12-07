@@ -5,7 +5,7 @@ export function BrandMark({ className }: { className?: string }) {
   const bg = `${id}-bg`
   const edge = `${id}-edge`
   return (
-    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="ARTEX-CC">
+    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Artex-CP">
       <defs>
         <linearGradient id={bg} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#0f172a" />

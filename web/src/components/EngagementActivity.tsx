@@ -1,14 +1,14 @@
 // One engagement's activity (fork addition), as folder tabs: network, commands, files read and
 // written, installs, artex tool calls, runs and tools. Each tab shows its count and the full
 // list. On the engagement's dashboard (under the gauges) and under its row in the Overview.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Box, Bug, Cpu, FileText, Globe, PackagePlus, PenLine, Shield, Terminal, Wrench, X } from 'lucide-react'
 import { Badge, severityVariant } from './ui/badge'
 import { SeverityCounts } from './SeverityCounts'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
-import { DetailList, duration, n, RunPanel, ToolList, when } from './ActivityDetail'
+import { DetailList, duration, n, PANE_HEAD, PANE_LIST, RunPanel, ToolList, when } from './ActivityDetail'
 import { getOverview, getTaskFindings, type DetailKind } from '../lib/api/overview'
 import { cn } from '../lib/utils'
 
@@ -20,6 +20,12 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
   const [tab, setTab] = useState<Tab>(initialTab)
   const [tool, setTool] = useState<string | undefined>()
   const [runId, setRunId] = useState<string | null>(null)
+  // The pane has one fixed height for every tab, so switching tabs never changes the page height
+  // (and never moves the window). Only the pane's own scroll goes back to the top.
+  const paneRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (paneRef.current) paneRef.current.scrollTop = 0
+  }, [tab, tool])
   const e = q.data?.engagements?.find(x => x.task_id === taskId)
   if (!e) return null
   const act = e.activity ?? {}
@@ -74,7 +80,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
           </button>
         ))}
       </div>
-      <div className="min-h-[20rem] rounded-b-md border border-t-0 border-border bg-background p-3">
+      <div ref={paneRef} data-testid="activity-pane" className="h-[clamp(22rem,60vh,37rem)] overflow-auto rounded-b-md border border-t-0 border-border bg-background p-3">
         {(current?.hint || tool) && (
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             {current?.hint && <span>{current.hint}</span>}
@@ -94,7 +100,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
           ) : (
             <div className="space-y-4">
               <Table>
-                <TableHeader>
+                <TableHeader className={PANE_HEAD}>
                   <TableRow>
                     <TableHead>Run</TableHead><TableHead>Started</TableHead><TableHead>Length</TableHead>
                     <TableHead className="text-right">Requests</TableHead><TableHead className="text-right">Hosts</TableHead>
@@ -121,7 +127,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
                 </TableBody>
               </Table>
               {selectedRun ? (
-                <RunPanel run={selectedRun} engagementName={`#${taskId} ${e.name}`} />
+                <RunPanel run={selectedRun} engagementName={`#${taskId} ${e.name}`} inPane />
               ) : (
                 <div className="text-xs text-muted-foreground">Click a run for its hosts, files and full timeline.</div>
               )}
@@ -138,7 +144,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
             </div>
           )
         ) : (
-          <DetailList detail={{ kind: tab, task: taskId, tool }} />
+          <DetailList detail={{ kind: tab, task: taskId, tool }} inPane />
         )}
       </div>
     </div>
@@ -155,9 +161,9 @@ function FindingsList({ taskId }: { taskId: number }) {
   if (q.isError) return <div className="text-sm text-destructive">{String(q.error)}</div>
   if (rows.length === 0) return <div className="text-sm text-muted-foreground">No open findings.</div>
   return (
-    <div className="max-h-[32rem] overflow-auto rounded border">
+    <div className={PANE_LIST}>
       <Table>
-        <TableHeader>
+        <TableHeader className={PANE_HEAD}>
           <TableRow>
             <TableHead className="w-24">Severity</TableHead><TableHead>Finding</TableHead><TableHead className="w-40">Class</TableHead>
             <TableHead className="w-28">Status</TableHead><TableHead className="w-44">Found</TableHead>

@@ -138,7 +138,12 @@ export function NumCell({ value, onClick }: { value?: number; onClick: () => voi
 
 /** The entries behind one number, with a text filter. One engagement hides the engagement column
  *  and links hosts to its Traffic page. */
-export function DetailList({ detail }: { detail: Detail }) {
+// Inside EngagementActivity's fixed-height pane the pane scrolls, not the list: no own height cap
+// (one scrollbar), the table container must not clip, and the header sticks to the pane's top.
+export const PANE_LIST = 'rounded border [&_[data-slot=table-container]]:overflow-visible'
+export const PANE_HEAD = 'sticky top-0 z-10 bg-background'
+
+export function DetailList({ detail, inPane = false }: { detail: Detail; inPane?: boolean }) {
   const q = useQuery({
     queryKey: ['overview-items', detail.kind, detail.task ?? 0, detail.tool ?? ''],
     queryFn: () => getOverviewItems(detail.kind, detail.task, detail.tool),
@@ -169,9 +174,9 @@ export function DetailList({ detail }: { detail: Detail }) {
         hosts.length === 0 ? (
           !q.isLoading && <div className="text-sm text-muted-foreground">No recorded requests.</div>
         ) : (
-          <div className="max-h-[32rem] overflow-auto rounded border">
+          <div className={inPane ? PANE_LIST : 'max-h-[32rem] overflow-auto rounded border'}>
             <Table>
-              <TableHeader>
+              <TableHeader className={inPane ? PANE_HEAD : undefined}>
                 <TableRow>
                   <TableHead>Host</TableHead>{!one && <TableHead>Engagement</TableHead>}
                   <TableHead className="text-right">Requests</TableHead><TableHead className="text-right">Errors</TableHead>
@@ -199,9 +204,9 @@ export function DetailList({ detail }: { detail: Detail }) {
       ) : items.length === 0 ? (
         !q.isLoading && <div className="text-sm text-muted-foreground">Nothing recorded.</div>
       ) : (
-        <div className="max-h-[32rem] overflow-auto rounded border">
+        <div className={inPane ? PANE_LIST : 'max-h-[32rem] overflow-auto rounded border'}>
           <Table>
-            <TableHeader>
+            <TableHeader className={inPane ? PANE_HEAD : undefined}>
               <TableRow>
                 <TableHead className="w-44">Time</TableHead>{!one && <TableHead className="w-48">Engagement</TableHead>}
                 <TableHead className="w-40">Run / agent</TableHead><TableHead className="w-28">Tool</TableHead><TableHead>What</TableHead>
@@ -216,7 +221,7 @@ export function DetailList({ detail }: { detail: Detail }) {
                   <TableCell className="font-mono text-xs">{a.tool}</TableCell>
                   <TableCell className="font-mono text-xs">
                     <div className={cn(open !== a.id && 'max-w-xl truncate')} title={open === a.id ? undefined : a.summary}>{a.summary}</div>
-                    {open === a.id && a.detail && <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-[11px]">{a.detail}</pre>}
+                    {open === a.id && a.detail && <pre className={cn('mt-2 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-[11px]', !inPane && 'max-h-64')}>{a.detail}</pre>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -255,7 +260,7 @@ export function DetailPanel({ detail, scopeName, onClose }: { detail: Detail; sc
 }
 
 /** One run: its hosts, files and full timeline. */
-export function RunPanel({ run, engagementName }: { run: OverviewRun; engagementName: string }) {
+export function RunPanel({ run, engagementName, inPane = false }: { run: OverviewRun; engagementName: string; inPane?: boolean }) {
   const detail = useQuery({ queryKey: ['overview-run', run.run], queryFn: () => getRunDetail(run.run), refetchInterval: run.stopped ? false : 10_000 })
   const acts = detail.data?.activity ?? []
   const hosts = detail.data?.hosts ?? []
@@ -314,9 +319,9 @@ export function RunPanel({ run, engagementName }: { run: OverviewRun; engagement
         </div>
         <div>
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Timeline ({acts.length})</div>
-          <div className="max-h-96 overflow-auto rounded border">
+          <div className={inPane ? PANE_LIST : 'max-h-96 overflow-auto rounded border'}>
             <Table>
-              <TableHeader>
+              <TableHeader className={inPane ? PANE_HEAD : undefined}>
                 <TableRow><TableHead className="w-44">Time</TableHead><TableHead className="w-20">Kind</TableHead><TableHead className="w-32">Tool</TableHead><TableHead>What</TableHead></TableRow>
               </TableHeader>
               <TableBody>

@@ -68,4 +68,29 @@ describe('EngagementActivity', () => {
     fireEvent.click(screen.getByText('20261206-120000-site'))
     expect(await screen.findByText('httpx -l hosts')).toBeInTheDocument()
   })
+  it('keeps one pane height for every tab, scrolls only the pane and never the window', async () => {
+    renderIt()
+    await screen.findByText('#31 Exposed admin panel')
+    const pane = screen.getByTestId('activity-pane')
+    expect(pane.className).toContain('h-[clamp(22rem,60vh,37rem)]')
+    expect(pane.className).toContain('overflow-auto')
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const into = vi.fn()
+    Element.prototype.scrollIntoView = into
+    for (const name of [/Commands/, /Installs/, /Tools/, /Network/]) {
+      pane.scrollTop = 120
+      fireEvent.click(screen.getByRole('tab', { name }))
+      expect(screen.getByTestId('activity-pane')).toBe(pane)
+      expect(pane.className).toContain('h-[clamp(22rem,60vh,37rem)]')
+      expect(pane.scrollTop).toBe(0)
+    }
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(into).not.toHaveBeenCalled()
+    // lists inside the pane: no own height cap, header sticks to the pane
+    const host = await screen.findByText('www.example.com')
+    const box = host.closest('div.rounded.border') as HTMLElement
+    expect(box.className).not.toContain('max-h-')
+    expect(box.querySelector('thead')?.className).toContain('sticky')
+    scrollTo.mockRestore()
+  })
 })

@@ -89,7 +89,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
       <div className={cn('flex items-center gap-2 px-3 py-4', !collapsed && 'md:px-5')}>
         <BrandMark className="size-7 shrink-0" />
         <span className={cn(showBlock, 'text-lg font-bold tracking-tight')}>
-          ARTEX<span className="text-sky-600 dark:text-sky-400">-CC</span>
+          Artex<span className="text-sky-600 dark:text-sky-400">-CP</span>
         </span>
       </div>
       <nav className={cn('flex-1 space-y-2 overflow-y-auto px-2 py-2', !collapsed && 'md:px-3')}>
