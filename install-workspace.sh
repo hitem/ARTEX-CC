@@ -14,6 +14,8 @@
 #   ~/.config/artex-cc/config         where the clone and the workspace are
 #   ~/.config/artex-cc/leak-patterns  names that must never be pushed (clients, your name...)
 # In this clone: a git pre-push hook running tooling/leakcheck.py, and the upstream remote.
+# Add-on: redcat (methodology and skill library) from your own redcat fork into addons/redcat
+#   (git-ignored), mounted in every run box at /opt/redcat. Update later: bash tooling/redcat/sync.sh
 # The container's own tools need nothing from here: they are built into the image.
 set -euo pipefail
 UPDATE=0
@@ -109,6 +111,9 @@ if [ -f "$REPO/.env" ] && ! grep -q '^ARTEX_CREDENTIAL_KEY=' "$REPO/.env"; then
   echo "[!] saved credentials are not encrypted: see 'Credential encryption on an existing"
   echo "    install' in INSTALL-FORK.md (or ask the agent to turn it on)"
 fi
+
+echo "[*] redcat add-on (addons/redcat from your redcat fork; never pushed)"
+bash "$REPO/tooling/redcat/sync.sh" 2>&1 | sed 's/^/    /' \n  || echo "    [!] redcat not synced; run boxes work without it. Later: bash tooling/redcat/sync.sh"
 
 # Web dashboard login: while no password is set, web-info prints a "First login" link
 # with the one-time setup token filled in. Open it in the browser and choose a password.

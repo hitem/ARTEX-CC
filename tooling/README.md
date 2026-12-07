@@ -85,8 +85,13 @@ the Traffic and Overview pages.
   with `run.sh agent-login <id>` (browser login, kept only inside the box and signed out when it is
   deleted), or, for unattended runs, put a token in `~/.config/artex-cc/claude-oauth-token` (from
   `claude setup-token`) or `anthropic-api-key` (mode 600).
-- **Methodology library (optional):** set `ARTEX_REDCAT_DIR=<path>` in `~/.config/artex-cc/run.conf`
-  to mount a local library read-only at `/opt/redcat` in every box.
+- **Methodology library (redcat add-on):** `bash tooling/redcat/sync.sh` (also run by
+  `install-workspace.sh`) clones or updates your own redcat fork (`REDCAT_REPO` in
+  `~/.config/artex-cc/run.conf`, default `https://github.com/<owner of origin>/redcat`) into
+  `addons/redcat` (git-ignored, never pushed), whole package at the fork's latest commit. It adapts
+  the skills to ARTEX, writes a review and a summary of what changed to `addons/redcat-changes/`,
+  and sets `ARTEX_REDCAT_DIR` so every box mounts it read-only at `/opt/redcat`. Offline, the
+  existing copy stays in use. Keep the fork current with GitHub's "Sync fork".
 
 ## Target-facing traffic
 

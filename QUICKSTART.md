@@ -25,6 +25,10 @@ bash install-workspace.sh "$WS"
 The build takes a few minutes. The installer asks once for names that must never be pushed to
 GitHub (clients, your name): type them comma-separated, or press Enter to skip.
 
+**redcat (methodology and skill library):** fork [redcat](https://github.com/aels/redcat) to your
+own GitHub account first; the installer takes it from your fork into `addons/redcat` (never pushed
+with ARTEX). Forked later? Run `bash tooling/redcat/sync.sh` in the clone.
+
 ## 2. Choose the dashboard password (browser)
 
 Open the **First login** link the installer printed (`http://localhost:9400/setup#token=...`)
@@ -81,4 +85,5 @@ docker exec artex-cc-artex-1 egress pick
 | Dashboard | | http://localhost:9400 |
 | Dashboard login link / reset | `I forgot the dashboard password` | `docker exec artex-cc-artex-1 artex-cc web-info --data /app/data` |
 | Update artex (review, tests, DB backup, rebuild) | `update artex`: Claude reviews new upstream code and asks you before anything runs | `cd ~/docker/ARTEX-CC && bash tooling/update_artex.sh` (stops at the review), then `REVIEWED=<commit> bash tooling/update_artex.sh` |
+| Update redcat (methodology and skills) | `update redcat`: Claude syncs it and reviews what changed | "Sync fork" on your redcat fork on GitHub, then `cd ~/docker/ARTEX-CC && bash tooling/redcat/sync.sh` |
 | Continue an engagement | `continue the example.com engagement` | engagement picker in the dashboard header |

@@ -37,6 +37,8 @@ egress/            Rate-limiting governor for outbound requests (not wired up ye
 enrich/            DNS and HTTP enrichment logic
 ingest/            Scanner output parsers (nmap, nuclei, httpx, ffuf, masscan)
 eval/              Evaluation harness
+tooling/           Host and container helpers (run boxes, egress, leak guard, update review)
+tooling/redcat/    redcat add-on sync; the library itself is in addons/redcat (git-ignored)
 ```
 
 ## Module

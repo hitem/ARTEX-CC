@@ -62,6 +62,11 @@ bash install-workspace.sh      # asks for the folder; a Windows path like <drive
   keys, tokens, home or drive paths, VPN hostnames, public IP addresses, the targets of every
   artex engagement (read live from your artex database, so new engagements are covered
   automatically), your workspace folder names, or anything in `leak-patterns`. Check by hand with `python3 tooling/leakcheck.py`.
+- The **redcat add-on** (`tooling/redcat/sync.sh`): the whole redcat methodology and skill library
+  from your own redcat fork (`https://github.com/<you>/redcat`, or `REDCAT_REPO` in
+  `~/.config/artex-cc/run.conf`) into `addons/redcat` in the clone. It is git-ignored, adapted to
+  ARTEX's rules and mounted read-only at `/opt/redcat` in every run box. Without a fork (or
+  offline) the installer carries on and run boxes work without it.
 
 ## Updating
 
@@ -75,6 +80,10 @@ ask your agent to resolve it. If upstream starts using a database migration numb
 also uses, the script stops and says which file to renumber; after that it fixes the database
 record by itself, right after the backup.
 
+redcat is updated separately: "Sync fork" on GitHub, then `bash tooling/redcat/sync.sh` (or ask
+the agent to `update redcat`). Each sync writes what changed to `addons/redcat-changes/` for the
+agent to review; if GitHub is unreachable the copy you have stays in use.
+
 ## Kept on your machine only
 
 | What | Where |
@@ -85,6 +94,7 @@ record by itself, right after the backup.
 | VPN container secrets (if you use gluetun) | `egress/.env` in your workspace |
 | Agent rules, notes, reports | your workspace folder |
 | Workspace location, never-push names | `~/.config/artex-cc/` |
+| redcat library (from your redcat fork), change summaries | `addons/` in the clone (git-ignored) |
 | Claude Code MCP registration | `~/.claude.json` |
 
 ## Database password on an existing install

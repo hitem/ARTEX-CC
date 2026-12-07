@@ -43,6 +43,8 @@ Engagement (artex task id): {{TASK}}. The artex MCP server (`artex` tools) is yo
 - Your method is ARTEX's: the engagement in artex, these rules and the steps of your task. redcat
   augments it with routers, checklists and technique skills, to find more to test and to test it
   better; where they differ, ARTEX and these rules win.
+- `/opt/redcat` is the redcat add-on (the user's redcat fork, synced by `tooling/redcat/sync.sh`);
+  if it is missing, carry on with ARTEX's method and record that as a coverage gap.
 - How to use redcat (`/opt/redcat`): read `/opt/redcat/skills/redcat/SKILL.md` (its ARTEX-mode
   block wins over the rest of it), pick the router for the target type with
   `python3 -I /opt/redcat/skills/redcat/scripts/route.py --hint "<target type>"` (web, api, cloud,
