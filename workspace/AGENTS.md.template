@@ -384,6 +384,74 @@ every run box. From Windows, read it with `wsl.exe -- cat {{REPO}}/addons/redcat
   never by copying files into `/app/data/evidence/`: a copied file is not linked to the engagement.
 - Do not port-scan shared provider infrastructure (CDNs, app platforms, shared hosting, SaaS mail); test those by hostname over HTTP only.
 
+## Lessons learned (from earlier installs and engagements)
+
+General lessons, kept here so a new setup does not have to learn them again. Machine-specific
+notes and decisions go in `LOCAL-NOTES.md`; when a new lesson is general, add it here (in the
+template of the fork, without names, targets, IPs or paths) as well.
+
+**Scanning**
+- Home-lab or small origins behind Cloudflare: nuclei at `-rl 15 -c 5` made the origin answer
+  `522` after a few minutes. Use `-rl 5 -c 5` or lower there.
+- A nuclei run without `-no-mhe` silently dropped hosts after DNS errors on the direct path;
+  rescan such hosts through the egress exit.
+- Scripts in an earlier run folder belong to that run's record and go stale (old helpers, fixed
+  dates, no failure checks). Never rerun them; write fresh scripts in the new run's folder.
+
+**Avoiding false positives**
+- "Missing DKIM": check the mail provider's own selectors first (taken from the MX: ProtonMail
+  `protonmail`, `protonmail2`, `protonmail3`; Google `google`; Microsoft 365 `selector1`,
+  `selector2`; Fastmail `fm1`-`fm3`; ...). `recon_dns` does this; a guessed selector that is
+  absent proves nothing.
+- "Subdomain takeover": prove the resource is unclaimed (the provider's correct API or page for
+  that resource). A site that is served is claimed, whatever a template says.
+- Run `python -I tooling/finding_check.py <task_id>` before every report; it knows these patterns.
+
+**Secrets**
+- Secrets leak through tool output, process lists (`--password` style arguments), shell history,
+  temp scripts and agent session logs. Never put a token or password in a command line; read it
+  inside a script from its file. If one appears anywhere, tell the user: rotating it is their call.
+- After a rotation of `ARTEX_MCP_TOKEN`, every agent needs the new value (`claude mcp` re-add,
+  the Codex user variable, then restart): a stale token answers `401`.
+
+**Pushing to the fork**
+- The pre-push leak check reads targets from artex; with artex down it uses
+  `~/.config/artex-cc/targets.cache`, and without either it blocks the push. Start artex rather
+  than overriding (`LEAKCHECK_OFFLINE=1` only with the user's OK).
+- Force pushes are blocked for the agent in Claude Code's auto mode: the user runs them with
+  `! <command>`.
+
+**Windows, WSL and Git Bash**
+- `wsl.exe -- bash -c '... $VAR ...'` expands `$` in the wrong place, and heredocs written from Git
+  Bash can lose backslashes. Write scripts with the editor/Write tool (to a scratch folder) and run
+  `wsl.exe -- bash /mnt/<drive>/.../script.sh`; edit code containing backslashes with the Edit tool.
+- From Git Bash, piping a script into `docker exec -i ... python3 -` can hang (stdin never ends):
+  pass the script as a file or an argument instead.
+- `npx` with no local install falls through to Windows npm and downloads packages: build web
+  things in a Node container instead.
+- Do not `cd` inside compound commands: the working directory sticks, and hooks that use paths
+  relative to the workspace then fail. Use absolute paths.
+- The target guard also blocks *writing* files or commands that merely contain download-and-run
+  text (even as a regex or a quoted doc line). That block is final too: leave the pattern out or
+  anchor an edit on another line. Commands that name the guard's own folders and contain `>`
+  count as writes: read those files with read-only tools.
+
+**Recovering a broken install**
+- Runner crash-loops with `exec ... runner-init.sh failed: Permission denied` (exit 126): file modes
+  in the clone were lost (also leaves `.git/hooks/pre-push` non-executable, so git silently skips
+  the leak check). Check with `git diff --summary`, restore the modes, `chmod 600 .env`,
+  `chmod 755 .git/hooks/pre-push`.
+- Restoring a database dump: keep the install's `POSTGRES_PASSWORD`; copy only `ARTEX_MCP_TOKEN` and
+  `ARTEX_CREDENTIAL_KEY` (see "Persistence and storage").
+
+**Local models (LM Studio, Ollama via Codex)**
+- They may not see grouped MCP tools (LM Studio ignores them): call artex with
+  `python -I tooling/artex_call.py - <tool> '<json>'` instead.
+- Watch them closely: one pasted the MCP token into ~20 commands and temp files (token rotated
+  afterwards). Check that they follow the proxy, User-Agent and rate-limit rules.
+- Qwen-style chat templates may reject extra system messages ("System message must be at the
+  beginning"); fix the template in the model server.
+
 ## Startup validation
 
 At the start of each engagement:
