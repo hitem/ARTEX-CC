@@ -1,7 +1,7 @@
 // Work on one finding with the agent (fork addition): retest it, ask for a PoC or more detail, or
 // leave a note. Each request starts a short focused run (api/finding_notes.go); its progress shows
 // here live (pause, resume, stop, rerun with a yes/no first) and the agent answers in the thread.
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, MessageSquare, RotateCcw, Send, StickyNote, User } from 'lucide-react'
 import { Badge } from '../ui/badge'
@@ -35,7 +35,7 @@ function rerunOf(r: LaunchRequest, findingId: number): (() => Promise<unknown>) 
   return undefined
 }
 
-function Note({ n }: { n: FindingNote }) {
+const Note = memo(function Note({ n }: { n: FindingNote }) {
   const agent = n.author === 'agent'
   return (
     <li className={cn('rounded-md border p-2.5 text-sm', agent ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border bg-muted/40')}>
@@ -48,7 +48,7 @@ function Note({ n }: { n: FindingNote }) {
       <MarkdownBody text={n.body} className="text-foreground" />
     </li>
   )
-}
+}, (a, b) => a.n.id === b.n.id && a.n.body === b.n.body)
 
 export function FindingWork({ findingId }: { findingId: number }) {
   const qc = useQueryClient()

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Copy, ExternalLink, GitBranch, Search, Shield, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ExportDropdown } from '../components/ExportDropdown'
 import FindingsTimeline from '../components/FindingsTimeline'
@@ -129,6 +129,7 @@ export default function Findings() {
   })
   const [showTimeline, setShowTimeline] = useState(true)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [panelWidth, setPanelWidth] = usePanelWidth()
 
   useEffect(() => {
     setSelectedIds(new Set())
@@ -511,13 +512,17 @@ export default function Findings() {
           )}
         </div>
 
-        {/* Detail panel: full-screen overlay on mobile, side panel on md+ */}
+        {/* Detail panel: full-screen overlay on mobile, side panel on md+ (drag its left edge to resize) */}
         {selectedId !== null && (
-          <div className={cn(
-            'fixed inset-0 z-40 overflow-y-auto bg-background border-l-4',
-            'md:static md:inset-auto md:z-auto md:w-96 md:shrink-0 md:overflow-hidden md:rounded-lg md:border md:border-l-4 md:border-slate-200 md:dark:border-slate-800',
-            detail ? severityRingClass(detail.severity) : 'border-slate-300',
-          )}>
+          <div
+            className={cn(
+              'fixed inset-0 z-40 overflow-y-auto bg-background border-l-4',
+              'md:relative md:inset-auto md:z-auto md:w-[var(--panel-w)] md:shrink-0 md:overflow-hidden md:rounded-lg md:border md:border-l-4 md:border-slate-200 md:dark:border-slate-800',
+              detail ? severityRingClass(detail.severity) : 'border-slate-300',
+            )}
+            style={{ '--panel-w': `${panelWidth}px` } as CSSProperties}
+          >
+            <PanelResizer width={panelWidth} onWidth={setPanelWidth} />
             <DetailPanel
               detail={detail ?? null}
               loading={detailLoading}
@@ -579,6 +584,57 @@ function StatusText({ finding }: { finding: Finding }) {
       {badge}
       <Badge variant="medium" title={`Intent #${finding.superseded_by_reopen} was reopened for a redo`}>superseded</Badge>
     </span>
+  )
+}
+
+const PANEL_KEY = 'artex.findingPanelWidth'
+const PANEL_DEFAULT = 384
+const panelMax = () => Math.max(PANEL_MIN, Math.round(window.innerWidth * 0.75))
+const PANEL_MIN = 320
+
+function usePanelWidth(): [number, (w: number) => void] {
+  const [w, setW] = useState(() => {
+    const saved = Number(localStorage.getItem(PANEL_KEY))
+    return saved >= PANEL_MIN ? Math.min(saved, panelMax()) : PANEL_DEFAULT
+  })
+  const set = useCallback((next: number) => {
+    const v = Math.round(Math.min(Math.max(next, PANEL_MIN), panelMax()))
+    setW(v)
+    localStorage.setItem(PANEL_KEY, String(v))
+  }, [])
+  return [w, set]
+}
+
+/** The panel's left edge: drag it to make the panel wider or narrower, double-click for the default. */
+function PanelResizer({ width, onWidth }: { width: number; onWidth: (w: number) => void }) {
+  const drag = useRef<{ x: number; w: number } | null>(null)
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the finding panel"
+      title="Drag to resize · double-click for the default width"
+      tabIndex={0}
+      className="absolute inset-y-0 left-0 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-primary/20 focus-visible:bg-primary/30 md:block"
+      onPointerDown={e => {
+        drag.current = { x: e.clientX, w: width }
+        e.currentTarget.setPointerCapture(e.pointerId)
+        document.body.style.userSelect = 'none'
+      }}
+      onPointerMove={e => {
+        if (drag.current) onWidth(drag.current.w + (drag.current.x - e.clientX))
+      }}
+      onPointerUp={e => {
+        drag.current = null
+        e.currentTarget.releasePointerCapture(e.pointerId)
+        document.body.style.userSelect = ''
+      }}
+      onDoubleClick={() => onWidth(PANEL_DEFAULT)}
+      onKeyDown={e => {
+        if (e.key === 'ArrowLeft') onWidth(width + 32)
+        if (e.key === 'ArrowRight') onWidth(width - 32)
+      }}
+    />
   )
 }
 
