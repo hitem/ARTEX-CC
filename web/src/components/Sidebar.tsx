@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronsLeft, ChevronsRight, Code } from 'lucide-react'
 import { BrandMark } from './BrandMark'
+import { WheelchairC } from './WheelchairC'
 import { cn } from '../lib/utils'
 import { navGroups } from '../lib/nav'
 import { getEngagement } from '../lib/api'
@@ -89,7 +90,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
       <div className={cn('flex items-center gap-2 px-3 py-4', !collapsed && 'md:px-5')}>
         <BrandMark className="size-7 shrink-0" />
         <span className={cn(showBlock, 'text-lg font-bold tracking-tight')}>
-          Artex<span className="text-sky-600 dark:text-sky-400">-CP</span>
+          Artex<span className="text-sky-600 dark:text-sky-400">-<WheelchairC className="inline-block h-[1.05em] w-[1.05em] align-[-0.17em]" />P</span>
         </span>
       </div>
       <nav className={cn('flex-1 space-y-2 overflow-y-auto px-2 py-2', !collapsed && 'md:px-3')}>
