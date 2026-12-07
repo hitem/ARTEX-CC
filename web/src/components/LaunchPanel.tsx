@@ -1,86 +1,17 @@
 // Runs of one engagement started from the browser (fork addition, api/launch.go): start one, see
 // that it is going (live indicator, time, requests, commands, latest step), pause, resume, stop.
 // The launcher container does the work.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pause, Play, Square } from 'lucide-react'
-import { Badge, type BadgeVariant } from './ui/badge'
+import { Play } from 'lucide-react'
 import { Button } from './ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
-import { listLaunches, pauseLaunch, resumeLaunch, startLaunch, stopLaunch, type LaunchRequest } from '../lib/api/launch'
+import { listLaunches, startLaunch } from '../lib/api/launch'
+import { Indicator, LaunchRow, LIVE, useNow } from './LaunchRow'
 import { RerunButton } from './RerunButton'
-import { getRunDetail } from '../lib/api/overview'
 import { cn } from '../lib/utils'
-
-const statusVariant: Record<LaunchRequest['status'], BadgeVariant> = {
-  queued: 'info',
-  starting: 'medium',
-  running: 'get',
-  paused: 'medium',
-  stopping: 'medium',
-  done: 'secondary',
-  failed: 'critical',
-  cancelled: 'secondary',
-}
-
-const LIVE = ['queued', 'starting', 'running', 'paused', 'stopping']
-
-function useNow(active: boolean) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [active])
-  return now
-}
-
-function elapsed(fromIso: string, now: number) {
-  const s = Math.max(0, Math.round((now - new Date(fromIso).getTime()) / 1000))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  return h ? `${h}h ${m}m` : `${m}m ${String(s % 60).padStart(2, '0')}s`
-}
-
-/** The live indicator: what the run is doing right now. */
-function Indicator({ status }: { status: LaunchRequest['status'] }) {
-  if (status === 'running')
-    return (
-      <span className="relative flex size-2.5" aria-label="running">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-        <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
-      </span>
-    )
-  if (status === 'paused') return <Pause className="size-3.5 text-amber-500" aria-label="paused" />
-  if (status === 'queued' || status === 'starting' || status === 'stopping')
-    return <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label={status} />
-  return null
-}
-
-function RunStats({ run, live }: { run: string; live: boolean }) {
-  const { data } = useQuery({ queryKey: ['launch-run', run], queryFn: () => getRunDetail(run), refetchInterval: live ? 5000 : false })
-  if (!data) return null
-  const acts = data.activity ?? []
-  const requests = (data.hosts ?? []).reduce((s, h) => s + h.requests, 0)
-  const commands = acts.filter(a => a.kind === 'command').length
-  const findings = acts.filter(a => a.tool === 'report_finding' || a.summary?.startsWith('report_finding')).length
-  const latest = acts.find(a => a.kind !== 'agent')
-  return (
-    <div className="flex w-full flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span>{requests} requests</span>
-      <span>{commands} commands</span>
-      <span>{(data.hosts ?? []).length} hosts</span>
-      {findings > 0 && <span className="text-rose-500">{findings} findings reported</span>}
-      {latest && (
-        <span className="min-w-0 flex-1 truncate font-mono" title={latest.summary}>
-          latest: {latest.tool} {latest.summary}
-        </span>
-      )}
-    </div>
-  )
-}
 
 export function LaunchPanel({ taskId }: { taskId: number }) {
   const qc = useQueryClient()
@@ -96,11 +27,6 @@ export function LaunchPanel({ taskId }: { taskId: number }) {
       setInstructions('')
       refresh()
     },
-  })
-  const act = useMutation({
-    mutationFn: ({ id, what }: { id: string; what: 'pause' | 'resume' | 'stop' }) =>
-      what === 'pause' ? pauseLaunch(id) : what === 'resume' ? resumeLaunch(id) : stopLaunch(id),
-    onSuccess: refresh,
   })
   const reqs = data?.requests ?? []
   const live = reqs.some(r => LIVE.includes(r.status))
@@ -146,45 +72,10 @@ export function LaunchPanel({ taskId }: { taskId: number }) {
             {start.error && <p className="text-sm text-destructive">{(start.error as Error).message}</p>}
           </div>
         )}
-        {act.error && <p className="text-sm text-destructive">{(act.error as Error).message}</p>}
         {reqs.length === 0 ? (
           <p className="text-sm text-muted-foreground">No runs yet.</p>
         ) : (
-          reqs.slice(0, 8).map(r => {
-            const isLive = LIVE.includes(r.status)
-            const busy = act.isPending || !!r.want
-            return (
-              <div key={r.id} className={cn('flex flex-wrap items-center gap-2 border-b border-border pb-2 text-sm last:border-0', isLive && 'rounded-md bg-muted/30 p-2')}>
-                <Indicator status={r.status} />
-                <Badge variant={statusVariant[r.status]}>{r.want ? `${r.want === 'pause' ? 'pausing' : 'resuming'}` : r.status}</Badge>
-                <span className="text-muted-foreground">
-                  {isLive ? elapsed(r.created, now) : new Date(r.created).toLocaleString()}
-                  {isLive && ` of ${r.minutes}m`}
-                </span>
-                {r.profile_name && <Badge variant="outline">{r.profile_name}</Badge>}
-                {r.run && <code className="text-xs">{r.run}</code>}
-                <span className="ml-auto flex gap-1">
-                  {r.status === 'running' && (
-                    <Button size="icon-xs" variant="outline" title="Pause" aria-label="Pause" disabled={busy} onClick={() => act.mutate({ id: r.id, what: 'pause' })}>
-                      <Pause />
-                    </Button>
-                  )}
-                  {r.status === 'paused' && (
-                    <Button size="icon-xs" variant="outline" title="Resume" aria-label="Resume" disabled={busy} onClick={() => act.mutate({ id: r.id, what: 'resume' })}>
-                      <Play />
-                    </Button>
-                  )}
-                  {['queued', 'starting', 'running', 'paused'].includes(r.status) && (
-                    <Button size="icon-xs" variant="destructive" title="Stop" aria-label="Stop" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, what: 'stop' })}>
-                      <Square />
-                    </Button>
-                  )}
-                </span>
-                {r.run && (isLive || r.status === 'done') && <RunStats run={r.run} live={isLive} />}
-                {r.message && <span className="w-full text-xs text-muted-foreground">{r.message}</span>}
-              </div>
-            )
-          })
+          reqs.slice(0, 8).map(r => <LaunchRow key={r.id} r={r} now={now} />)
         )}
       </CardContent>
     </Card>

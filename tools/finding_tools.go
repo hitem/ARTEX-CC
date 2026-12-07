@@ -13,6 +13,7 @@ func RegisterFindingTools(reg *Registry, store Store, taskID, explorationID int6
 	reg.Register(makeMergeFindings(store))
 	reg.Register(makeDismissFinding(store))
 	registerFindingResolutionTools(reg, store, explorationID)
+	reg.Register(makeAddFindingNote(store, explorationID)) // fork: finding_notes_tools.go
 }
 
 func makeReportFinding(store Store, taskID, explorationID int64) Tool {

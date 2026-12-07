@@ -21,6 +21,7 @@ import type { Finding, Severity } from '../lib/types'
 import { timeAgo } from '../lib/format'
 import { cn } from '../lib/utils'
 import { BulkResolveBar, FindingResolutionPanel, FindingStatusMenu } from '../components/findings'
+import { BulkRetestButton, FindingWork } from '../components/findings/FindingWork'
 import { matchesStatusFilter, STATUS_FILTER_OPTIONS } from '../lib/findingStatus'
 
 const SEVERITY_ORDER: Record<Severity, number> = {
@@ -424,6 +425,7 @@ export default function Findings() {
                   Export selected
                 </button>
                 <BulkResolveBar ids={[...selectedIds]} onDone={() => setSelectedIds(new Set())} />
+                <BulkRetestButton ids={[...selectedIds]} onDone={() => setSelectedIds(new Set())} />
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set())}
@@ -740,6 +742,7 @@ function DetailPanel({
           </div>
         ) : null}
         <FindingResolutionPanel finding={detail} />
+        <FindingWork findingId={detail.id} />
 
         {detail.merged_into > 0 && (
           <div>

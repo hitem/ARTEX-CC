@@ -16,6 +16,7 @@ func (a *API) registerFindingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/findings/{id}", a.handleFindingDetail)
 	mux.HandleFunc("POST /api/findings/{id}/dismiss", a.handleDismissFinding)
 	a.registerFindingResolutionRoutes(mux)
+	a.registerFindingNoteRoutes(mux) // fork: finding_notes.go
 }
 
 type dbQuerier interface {

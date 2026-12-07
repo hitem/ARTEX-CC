@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ const (
 	maxLaunchMinutes  = 8 * 60
 	maxLaunchCommands = 5000
 	maxLaunchTurns    = 1000
-	maxInstructions   = 8000
+	maxInstructions   = 32000 // the task is one argv entry (Linux: 128 KiB each)
 )
 
 // LaunchRequest is one run asked for from the browser.
@@ -65,6 +66,10 @@ type LaunchRequest struct {
 	Created      string `json:"created"`
 	Updated      string `json:"updated"`
 	SecretGiven  bool   `json:"-"`
+	// A focused run about findings (finding_notes.go): retest them, or answer the operator's request.
+	FindingIDs []int64 `json:"finding_ids,omitempty"`
+	Purpose    string  `json:"purpose,omitempty"` // retest or ask
+	Request    string  `json:"request,omitempty"` // the operator's text, for a rerun
 }
 
 type launchState struct {
@@ -316,11 +321,12 @@ func (a *API) saveLaunchesLocked() {
 
 func (a *API) handleLaunchList(w http.ResponseWriter, r *http.Request) {
 	task, _ := strconv.ParseInt(r.URL.Query().Get("task"), 10, 64)
+	finding, _ := strconv.ParseInt(r.URL.Query().Get("finding"), 10, 64)
 	a.launch.mu.Lock()
 	a.loadLaunchesLocked()
 	out := make([]LaunchRequest, 0, len(a.launch.reqs))
 	for _, q := range a.launch.reqs {
-		if task == 0 || q.TaskID == task {
+		if (task == 0 || q.TaskID == task) && (finding == 0 || slices.Contains(q.FindingIDs, finding)) {
 			out = append(out, *q)
 		}
 	}
@@ -354,26 +360,42 @@ func clampInt(v, def, max int) int {
 	return v
 }
 
+// launchInput is a run to queue: from the Start/Rerun buttons or a finding's page (finding_notes.go).
+type launchInput struct {
+	TaskID       int64  `json:"task_id"`
+	ProfileID    string `json:"profile_id"`
+	Instructions string `json:"instructions"`
+	Minutes      int    `json:"minutes"`
+	MaxCommands  int    `json:"max_commands"`
+	MaxTurns     int    `json:"max_turns"`
+	// Only for focused finding runs (set by finding_notes.go, which writes the instructions); a
+	// rerun from the browser passes them back.
+	FindingIDs []int64 `json:"finding_ids"`
+	Purpose    string  `json:"purpose"`
+	Request    string  `json:"request"`
+}
+
 func (a *API) handleLaunchCreate(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		TaskID       int64  `json:"task_id"`
-		ProfileID    string `json:"profile_id"`
-		Instructions string `json:"instructions"`
-		Minutes      int    `json:"minutes"`
-		MaxCommands  int    `json:"max_commands"`
-		MaxTurns     int    `json:"max_turns"`
-	}
+	var b launchInput
 	if err := decodeBody(r, &b); err != nil || b.TaskID <= 0 {
 		writeError(w, http.StatusBadRequest, "task_id is required")
 		return
 	}
-	if a.launch.token == "" {
-		writeError(w, http.StatusConflict, "the launcher is not set up (ARTEX_LAUNCHER_TOKEN missing)")
+	q, status, err := a.createLaunch(r.Context(), b)
+	if err != nil {
+		writeError(w, status, err.Error())
 		return
 	}
-	if e, err := a.store.GetEngagement(r.Context(), b.TaskID); err != nil || e == nil {
-		writeError(w, http.StatusNotFound, "no such engagement")
-		return
+	writeJSON(w, http.StatusCreated, q)
+}
+
+// createLaunch checks and queues a run; on error it returns the HTTP status to answer with.
+func (a *API) createLaunch(ctx context.Context, b launchInput) (*LaunchRequest, int, error) {
+	if a.launch.token == "" {
+		return nil, http.StatusConflict, errors.New("the launcher is not set up (ARTEX_LAUNCHER_TOKEN missing)")
+	}
+	if e, err := a.store.GetEngagement(ctx, b.TaskID); err != nil || e == nil {
+		return nil, http.StatusNotFound, errors.New("no such engagement")
 	}
 	var p *ModelProfile
 	if b.ProfileID != "" {
@@ -384,25 +406,26 @@ func (a *API) handleLaunchCreate(w http.ResponseWriter, r *http.Request) {
 		p = a.ModelForTask(b.TaskID)
 	}
 	if p == nil {
-		writeError(w, http.StatusBadRequest, "no model: add one under System → Models first")
-		return
+		return nil, http.StatusBadRequest, errors.New("no model: add one under System → Models first")
 	}
 	if p.Secret == "" && p.Kind != "openai-compatible" {
-		writeError(w, http.StatusBadRequest, p.Name+" is not signed in yet")
-		return
+		return nil, http.StatusBadRequest, errors.New(p.Name + " is not signed in yet")
 	}
 	instr := strings.TrimSpace(b.Instructions)
 	if instr == "" {
 		instr = defaultInstructions
 	}
 	if len(instr) > maxInstructions {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("instructions: up to %d characters", maxInstructions))
-		return
+		return nil, http.StatusBadRequest, fmt.Errorf("instructions: up to %d characters", maxInstructions)
+	}
+	if b.Purpose != "" && b.Purpose != "retest" && b.Purpose != "ask" || len(b.FindingIDs) > maxRetestFindings || len(b.Request) > maxFindingQuestion {
+		return nil, http.StatusBadRequest, errors.New("purpose: retest or ask, with at most 20 findings")
 	}
 	now := nowStamp()
 	q := &LaunchRequest{ID: newModelID()[1:], TaskID: b.TaskID, ProfileID: p.ID, ProfileName: p.Name, Instructions: instr,
 		Minutes: clampInt(b.Minutes, 60, maxLaunchMinutes), MaxCommands: clampInt(b.MaxCommands, 500, maxLaunchCommands),
-		MaxTurns: clampInt(b.MaxTurns, 200, maxLaunchTurns), Status: "queued", Created: now, Updated: now}
+		MaxTurns: clampInt(b.MaxTurns, 200, maxLaunchTurns), Status: "queued", Created: now, Updated: now,
+		FindingIDs: b.FindingIDs, Purpose: b.Purpose, Request: b.Request}
 	a.launch.mu.Lock()
 	a.loadLaunchesLocked()
 	a.launch.reqs[q.ID] = q
@@ -412,7 +435,7 @@ func (a *API) handleLaunchCreate(w http.ResponseWriter, r *http.Request) {
 	if !online {
 		q.Message = "queued; the launcher is not running, so the run starts when it comes up"
 	}
-	writeJSON(w, http.StatusCreated, q)
+	return q, http.StatusCreated, nil
 }
 
 func (a *API) handleLaunchStop(w http.ResponseWriter, r *http.Request) {

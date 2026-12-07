@@ -2014,6 +2014,39 @@
    }
   },
   {
+   "name": "add_finding_note",
+   "description": "Post to a finding's thread, which the operator reads on the finding page: the answer to their question, a retest result, a PoC or extra detail. Write Markdown; for a retest or PoC give the exact requests or commands, the relevant response lines and your verdict. kind: answer (reply to the operator), retest, poc or info.",
+   "read_only": false,
+   "category": "findings",
+   "schema": {
+    "properties": {
+     "finding_id": {
+      "description": "the finding",
+      "type": "integer"
+     },
+     "kind": {
+      "description": "answer, retest, poc or info (default info)",
+      "enum": [
+       "answer",
+       "retest",
+       "poc",
+       "info"
+      ],
+      "type": "string"
+     },
+     "note": {
+      "description": "the text, Markdown",
+      "type": "string"
+     }
+    },
+    "required": [
+     "finding_id",
+     "note"
+    ],
+    "type": "object"
+   }
+  },
+  {
    "name": "save_task_credential",
    "description": "Record (or update) a test account for this task's target. ALWAYS call this immediately after registering an account on the target, with the exact username and password you chose. Same (domain, username) is overwritten in place, not duplicated.\nReturns: {id, domain, username, source}.",
    "read_only": false,

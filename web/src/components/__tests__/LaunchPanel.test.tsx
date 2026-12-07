@@ -52,7 +52,14 @@ describe('LaunchPanel', () => {
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
     await waitFor(() => expect(pauseLaunch).toHaveBeenCalledWith('r1'))
+    // Stop asks first: No leaves the run alone, Yes stops it
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(await screen.findByText('Stop this run?')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'No' }))
+    await waitFor(() => expect(screen.queryByText('Stop this run?')).toBeNull())
+    expect(stopLaunch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, stop it' }))
     await waitFor(() => expect(stopLaunch).toHaveBeenCalledWith('r1'))
   })
 

@@ -41,6 +41,10 @@ export interface LaunchRequest {
   message?: string
   created: string
   updated: string
+  /** A focused run about findings (api/finding_notes.go). */
+  finding_ids?: number[]
+  purpose?: 'retest' | 'ask'
+  request?: string
 }
 
 export interface LaunchInput {
@@ -73,10 +77,13 @@ export const createEngagement = (input: NewEngagement) =>
     method: 'POST',
     body: JSON.stringify(input),
   })
-export const listLaunches = (task?: number) =>
-  request<{ requests: LaunchRequest[]; launcher_online: boolean; launcher_configured: boolean }>(
-    task ? `/api/launch?task=${task}` : '/api/launch',
-  )
+export const listLaunches = (task?: number, finding?: number) => {
+  const q = new URLSearchParams()
+  if (task) q.set('task', String(task))
+  if (finding) q.set('finding', String(finding))
+  const qs = q.toString()
+  return request<{ requests: LaunchRequest[]; launcher_online: boolean; launcher_configured: boolean }>(qs ? `/api/launch?${qs}` : '/api/launch')
+}
 export const startLaunch = (input: LaunchInput) =>
   request<LaunchRequest>('/api/launch', { method: 'POST', body: JSON.stringify(input) })
 export const pauseLaunch = (id: string) =>
