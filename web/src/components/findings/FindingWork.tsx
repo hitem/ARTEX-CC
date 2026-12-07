@@ -9,6 +9,8 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Textarea } from '../ui/textarea'
 import { Confirm, LaunchRow, LIVE, useNow } from '../LaunchRow'
+// Markdown as formatted text: headings, lists, tables, code blocks; no raw HTML from the text.
+import { MarkdownBody } from '../chat/MarkdownBody'
 import { listLaunches, type LaunchRequest } from '../../lib/api/launch'
 import { addFindingNote, listFindingNotes, retestFindings, startFindingWork, type FindingNote } from '../../lib/api/findingNotes'
 import { cn } from '../../lib/utils'
@@ -43,7 +45,7 @@ function Note({ n }: { n: FindingNote }) {
         <Badge variant="outline">{KIND_LABEL[n.kind] ?? n.kind}</Badge>
         <span>{new Date(n.created_at).toLocaleString()}</span>
       </div>
-      <div className="whitespace-pre-wrap break-words font-sans text-foreground">{n.body}</div>
+      <MarkdownBody text={n.body} className="text-foreground" />
     </li>
   )
 }

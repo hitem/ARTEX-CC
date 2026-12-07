@@ -63,10 +63,15 @@ describe('FindingWork', () => {
     runs = [run({ status: 'running' })]
     notes = [
       { id: 1, finding_id: 31, author: 'operator', kind: 'retest_request', body: 'Retest requested.', created_at: new Date().toISOString() },
-      { id: 2, finding_id: 31, author: 'agent', kind: 'retest', body: 'Still present: 200 with the admin page.', created_at: new Date().toISOString() },
+      { id: 2, finding_id: 31, author: 'agent', kind: 'retest', body: '## Retest result\n\n**Still present:** 200 with the admin page.\n\n| URL | Result |\n|---|---|\n| /admin | 200 |\n\n<b>raw html</b>', created_at: new Date().toISOString() },
     ]
     wrap(<FindingWork findingId={31} />)
-    expect(await screen.findByText('Still present: 200 with the admin page.')).toBeTruthy()
+    // the agent's Markdown is shown formatted, never as raw HTML
+    expect(await screen.findByRole('heading', { name: 'Retest result' })).toBeTruthy()
+    expect(screen.getByText('Still present:').tagName).toBe('STRONG')
+    expect(screen.getByRole('cell', { name: '/admin' })).toBeTruthy()
+    expect(screen.queryByText('##', { exact: false })).toBeNull()
+    expect(document.querySelector('[data-testid=finding-work] b')).toBeNull()
     expect(screen.getByText('retest result')).toBeTruthy()
     expect(screen.getByText('retest #31')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Retest/ })).toBeDisabled()
