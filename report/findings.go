@@ -68,7 +68,7 @@ func FindingsMarkdown(fs []*ExportFinding, generatedAt time.Time) string {
 			fmt.Fprintf(&b, "%s\n\n", s)
 		}
 		if e := strings.TrimSpace(f.Evidence); e != "" {
-			fmt.Fprintf(&b, "**Evidence:**\n\n```\n%s\n```\n\n", e)
+			fmt.Fprintf(&b, "**Evidence:**\n\n%s\n", fencedBlock(e))
 		}
 		b.WriteString(detailedReportFull(f.Report, "**Detailed report:**"))
 		b.WriteString("---\n\n")
@@ -94,7 +94,7 @@ func SingleFindingMarkdown(f *ExportFinding, generatedAt time.Time) string {
 		fmt.Fprintf(&b, "## Summary\n\n%s\n\n", s)
 	}
 	if e := strings.TrimSpace(f.Evidence); e != "" {
-		fmt.Fprintf(&b, "## Evidence\n\n```\n%s\n```\n\n", e)
+		fmt.Fprintf(&b, "## Evidence\n\n%s\n", fencedBlock(e))
 	}
 	b.WriteString(detailedReportFull(f.Report, "## Detailed Report"))
 	return b.String()
@@ -152,4 +152,20 @@ func csvCell(s string) string {
 		return "'" + s
 	}
 	return s
+}
+
+// fencedBlock wraps s in a code fence longer than any backtick run inside it,
+// so target-controlled evidence cannot close the block and render as Markdown.
+func fencedBlock(s string) string {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + "\n" + s + "\n" + fence + "\n"
 }

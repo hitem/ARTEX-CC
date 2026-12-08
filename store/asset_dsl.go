@@ -299,14 +299,13 @@ func (p *dslParser) parseComparison(field, op string) (string, error) {
 			return "", fmt.Errorf("%s requires a numeric value", field)
 		}
 		param := p.addParam(n)
-		sqlOp := op
-		if sqlOp == "==" {
-			sqlOp = "="
-		}
-		if sqlOp == "=" {
+		switch op {
+		case "=", "==":
 			return col + " = " + param, nil
+		case "!=":
+			return col + " IS DISTINCT FROM " + param, nil
 		}
-		return col + " " + sqlOp + " " + param, nil
+		return col + " " + op + " " + param, nil
 	}
 
 	if fieldLower == "company_id" {

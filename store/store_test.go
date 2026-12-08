@@ -897,3 +897,32 @@ func TestIsInScopeWildcardDomainDB(t *testing.T) {
 		}
 	}
 }
+
+func TestListAssetsNumericExclusionKeepsNull(t *testing.T) {
+	t.Parallel()
+	s := testDB(t)
+	ctx := context.Background()
+	taskID, _ := testEngagement(t, s, "dsl-numeric-null")
+
+	var withField, withoutField int64
+	if err := s.QueryRowContext(ctx, `INSERT INTO assets(type,task_ids,url,service_type,port,status_code)
+		VALUES ('service',ARRAY[$1::bigint],$2,'http',80,404) RETURNING id`,
+		taskID, fmt.Sprintf("http://a.dsl-null-%d.invalid/", taskID)).Scan(&withField); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.QueryRowContext(ctx, `INSERT INTO assets(type,task_ids,url,service_type)
+		VALUES ('service',ARRAY[$1::bigint],$2,'http') RETURNING id`,
+		taskID, fmt.Sprintf("http://b.dsl-null-%d.invalid/", taskID)).Scan(&withoutField); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dsl := range []string{"status_code!=404", "port!=80"} {
+		got, total, err := s.ListAssets(ctx, tools.AssetFilter{DSL: dsl, TaskID: taskID})
+		if err != nil {
+			t.Fatalf("%s: %v", dsl, err)
+		}
+		if total != 1 || len(got) != 1 || got[0].ID != withoutField {
+			t.Errorf("%s: got %v (total %d), want only asset %d", dsl, got, total, withoutField)
+		}
+	}
+}

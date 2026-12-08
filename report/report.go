@@ -98,7 +98,7 @@ func Markdown(in Input) string {
 				b.WriteString(qualityBullets(f.Q, true))
 			}
 			if f.Evidence != "" {
-				fmt.Fprintf(&b, "**PoC / Evidence:**\n\n```\n%s\n```\n\n", f.Evidence)
+				fmt.Fprintf(&b, "**PoC / Evidence:**\n\n%s\n", fencedBlock(f.Evidence))
 			}
 			if in.Quality != nil {
 				b.WriteString(qualityNarrative(f.Q))

@@ -482,3 +482,37 @@ func TestMarkdownUnownedTargetChanges(t *testing.T) {
 		t.Errorf("shortDuration: %s %s %s", shortDuration(time.Hour), shortDuration(90*time.Minute), shortDuration(30*time.Second))
 	}
 }
+
+func TestFencedBlockLength(t *testing.T) {
+	t.Parallel()
+	for in, fence := range map[string]string{
+		"plain":          "```",
+		"a `b` c":        "```",
+		"x\n```\ny":      "````",
+		"`````` and ```": "```````",
+	} {
+		want := fence + "\n" + in + "\n" + fence + "\n"
+		if got := fencedBlock(in); got != want {
+			t.Errorf("fencedBlock(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestEvidenceWithFenceStaysInBlock(t *testing.T) {
+	t.Parallel()
+	ev := "HTTP/1.1 200 OK\n\n```\n# injected heading\n[click](http://evil.example)"
+	f := &ExportFinding{ID: 7, Name: "x", Severity: "high", Evidence: ev, CreatedAt: time.Unix(1, 0)}
+	for name, md := range map[string]string{
+		"report":  Markdown(Input{Findings: []ReportFinding{{ID: 7, Name: "x", Severity: "high", Evidence: ev}}}),
+		"summary": FindingsMarkdown([]*ExportFinding{f}, time.Unix(2, 0)),
+		"single":  SingleFindingMarkdown(f, time.Unix(2, 0)),
+	} {
+		i := strings.Index(md, ev)
+		if i < 0 {
+			t.Fatalf("%s: evidence missing:\n%s", name, md)
+		}
+		if !strings.HasSuffix(md[:i], "\n````\n") || !strings.HasPrefix(md[i+len(ev):], "\n````\n") {
+			t.Errorf("%s: evidence is not wrapped in a four-backtick fence:\n%s", name, md)
+		}
+	}
+}

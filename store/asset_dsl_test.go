@@ -425,7 +425,8 @@ func TestBuildDSLWherePortNumericOps(t *testing.T) {
 		wantSQL string
 	}{
 		{"port==443", "port = $1"},
-		{"port!=80", "port != $1"},
+		{"port!=80", "port IS DISTINCT FROM $1"},
+		{"status_code!=404", "status_code IS DISTINCT FROM $1"},
 		{"port<1024", "port < $1"},
 		{"port>=8080", "port >= $1"},
 		{"port<=9090", "port <= $1"},
