@@ -35,6 +35,7 @@ import (
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/internal/fsperm"
 	"github.com/SREsAreHumanToo/ARTEX-CC/traffic/rewrite"
+	"github.com/lqqyt2423/go-mitmproxy/cert"
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
 	_ "modernc.org/sqlite"
 )
@@ -384,6 +385,9 @@ func Open(dir, addr string) (*Traffic, error) {
 	if host, port, err := net.SplitHostPort(addr); err == nil && port == "0" {
 		addr = net.JoinHostPort(host, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
 	}
+	if err := checkCADirs(dir); err != nil {
+		return nil, fmt.Errorf("check the MITM CA directory: %w", err)
+	}
 	for _, d := range []string{dir, filepath.Join(dir, "_ca")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, err
@@ -421,22 +425,19 @@ func Open(dir, addr string) (*Traffic, error) {
 		t.ftsq.resume()
 	}
 
+	ca, err := loadCA(dir)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("load the MITM CA: %w", err)
+	}
 	p, err := mproxy.NewProxy(&mproxy.Options{
 		Addr:        addr,
 		SslInsecure: true,
-		CaRootPath:  filepath.Join(dir, "_ca"),
+		NewCaFunc:   func() (cert.CA, error) { return ca, nil },
 	})
 	if err != nil {
 		db.Close()
 		return nil, err
-	}
-	// go-mitmproxy writes the CA private key with os.Create (0666 less the umask),
-	// readable by every local user, the agents' executor included. Only the proxy
-	// in this process needs it. The certificate beside it (CACertPath) stays
-	// readable: the agents' tools trust it.
-	if err := os.Chmod(filepath.Join(dir, "_ca", "mitmproxy-ca.pem"), 0o600); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("restrict the MITM CA key: %w", err)
 	}
 	// Upstream selection. By default (no global egress proxy set) targets are
 	// dialed DIRECTLY: go-mitmproxy's own default upstream uses
@@ -702,9 +703,9 @@ func validateProxyURL(raw string) (*url.URL, error) {
 }
 
 // CACertPath returns the PEM CA cert clients must trust to verify HTTPS through
-// the MITM proxy (go-mitmproxy writes it here on first start).
+// the MITM proxy (Open writes it here on first start).
 func (t *Traffic) CACertPath() string {
-	return filepath.Join(t.dir, "_ca", "mitmproxy-ca-cert.pem")
+	return filepath.Join(t.dir, "_ca", caCertName)
 }
 
 // Start runs the proxy (blocking); run in a goroutine.
