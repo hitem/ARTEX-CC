@@ -42,6 +42,7 @@ type Server struct {
 	wrapup        *wrapupCache
 	callHook      func(identity string) (done func())
 	version       string
+	stdioOpts     []server.StdioOption // upstream efa1399: worker pool for stdio
 
 	runRegMu sync.Mutex                // fork: runtask.go
 	runRegs  map[int64]*tools.Registry // engagement -> its tools, for run boxes on other engagements
