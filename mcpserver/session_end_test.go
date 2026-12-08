@@ -91,6 +91,27 @@ func TestOnlyADeleteEndsASession(t *testing.T) {
 	}
 }
 
+func TestSessionDeleteEndsEvenIfReRegisteredDuringIt(t *testing.T) {
+	t.Parallel()
+	st := &releaseRecorder{claims: 1}
+	srv := New(tools.NewRegistry(), WithEngagement(st, 0, 0))
+	srv.sessions.GetOrCreate("sess-a")
+	h := srv.ReleaseOnSessionEnd(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv.sessions.Remove(r.Header.Get("Mcp-Session-Id"))
+		srv.sessions.GetOrCreate(r.Header.Get("Mcp-Session-Id"))
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodDelete, "/mcp", nil)
+	req.Header.Set("Mcp-Session-Id", "sess-a")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if got := st.holders(); !slices.Equal(got, []string{"sess-a"}) {
+		t.Errorf("released %v, want the session even though a GET re-registered its id", got)
+	}
+	if !srv.sessions.hasEnded("sess-a") {
+		t.Error("the session was not marked ended")
+	}
+}
+
 func TestSessionEndNotifiesOnlyWhenItReleased(t *testing.T) {
 	t.Parallel()
 	for _, claims := range []int64{0, 2} {

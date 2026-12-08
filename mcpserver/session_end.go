@@ -53,11 +53,33 @@ func (s *Server) ReleaseOnSessionEnd(next http.Handler) http.Handler {
 		names := sess.identityNames()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if rec.status == http.StatusOK && s.sessions.Get(id) == nil {
+		// A 200 means the transport ended the session; a session ID manager
+		// that refuses the DELETE answers 405. Deciding on the status alone,
+		// not on the session having left the shadow map, closes a race where
+		// a GET re-registers the id between the end and this check.
+		if rec.status == http.StatusOK {
 			s.sessions.markEnded(id)
 			s.releaseEndedSession(id, names)
 		}
 	})
+}
+
+// releaseIfSessionEnded releases the claims of a tool call whose session
+// ended while it was in flight. Such a call passed the ended-session check in
+// ReleaseOnSessionEnd before the DELETE completed, so its claim can be taken
+// after releaseEndedSession already ran and would then be held until its
+// lease lapses. markEnded runs before that release, so a call that finds its
+// session ended was either caught by it or releases its own claim here.
+func (s *Server) releaseIfSessionEnded(ctx context.Context) {
+	id := callerSessionID(ctx)
+	if id == "" || !s.sessions.hasEnded(id) {
+		return
+	}
+	var names []string
+	if name := tools.IdentityName(ctx); name != "" {
+		names = []string{name}
+	}
+	s.releaseEndedSession(id, names)
 }
 
 type statusRecorder struct {

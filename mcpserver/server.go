@@ -152,10 +152,13 @@ func (s *Server) addTool(t tools.Tool) {
 			defer s.callHook(tools.IdentityName(ctx))()
 		}
 		// Fork: a run box's call runs against its own engagement (runtask.go).
+		h := handle
 		if rt, ok := s.toolForRun(ctx, t.Name); ok {
-			return makeHandlerWithNotifier(rt, s.notifier, s.wrapup)(ctx, req)
+			h = makeHandlerWithNotifier(rt, s.notifier, s.wrapup)
 		}
-		return handle(ctx, req)
+		res, err := h(ctx, req)
+		s.releaseIfSessionEnded(ctx)
+		return res, err
 	})
 }
 

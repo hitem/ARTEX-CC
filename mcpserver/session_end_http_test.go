@@ -1,9 +1,13 @@
 package mcpserver_test
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,7 +17,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-func startReleasingServer(t *testing.T, st *claimStore, dataDir string, opts ...server.StreamableHTTPOption) (string, *mcpserver.Server) {
+func startReleasingServer(t *testing.T, st tools.Store, dataDir string, opts ...server.StreamableHTTPOption) (string, *mcpserver.Server) {
 	t.Helper()
 	reg := tools.NewRegistry()
 	tools.RegisterIntentTools(reg, st, 1)
@@ -209,5 +213,64 @@ func TestSessionEndsWithoutDeleteKeepClaims(t *testing.T) {
 	}
 	if got := st.releasedHolders(); len(got) != 0 || !claimLive(st, 10) {
 		t.Errorf("an idle session's end released %v", got)
+	}
+}
+
+// blockingClaimStore holds the first ClaimIntent until proceed is closed,
+// signaling on started once it is waiting, so a test can let a session DELETE
+// complete while a start_intent sits in flight.
+type blockingClaimStore struct {
+	*claimStore
+	started chan struct{}
+	proceed chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingClaimStore) ClaimIntent(ctx context.Context, id int64, owner string, lease time.Duration) (*tools.IntentClaim, error) {
+	b.once.Do(func() {
+		close(b.started)
+		<-b.proceed
+	})
+	return b.claimStore.ClaimIntent(ctx, id, owner, lease)
+}
+
+func TestInFlightClaimReleasedWhenSessionEnds(t *testing.T) {
+	t.Parallel()
+	base := newIntentStore(10)
+	st := &blockingClaimStore{claimStore: base, started: make(chan struct{}), proceed: make(chan struct{})}
+	url, _ := startReleasingServer(t, st, t.TempDir())
+	a := legacyInit(t, url, nil)
+
+	errc := make(chan error, 1)
+	go func() {
+		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "start_intent", "arguments": map[string]any{"node_id": 10}}})
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(raw))
+		if err != nil {
+			errc <- err
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Session-Id", a)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			errc <- err
+			return
+		}
+		resp.Body.Close()
+		errc <- nil
+	}()
+
+	<-st.started
+	if code := deleteSession(t, url, a, nil); code != http.StatusOK {
+		t.Fatalf("DELETE: HTTP %d", code)
+	}
+	close(st.proceed)
+	if err := <-errc; err != nil {
+		t.Fatalf("in-flight start_intent: %v", err)
+	}
+
+	if claimLive(base, 10) {
+		t.Error("the in-flight claim survived the session's end")
 	}
 }
