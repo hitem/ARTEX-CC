@@ -62,4 +62,27 @@ describe('NewEngagement', () => {
     }))
     expect(startLaunch).toHaveBeenCalledWith(expect.objectContaining({ task_id: 12, instructions: expect.stringContaining('full penetration test'), minutes: 60 }))
   })
+
+  it('adds the flag goal, rule and prompt line only when the box is ticked', async () => {
+    createEngagement.mockClear()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <NewEngagement />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.change(screen.getByLabelText('Name / goal'), { target: { value: 'Lab' } })
+    fireEvent.change(screen.getByLabelText(/^Scope/), { target: { value: 'example.org' } })
+    fireEvent.click(screen.getByLabelText(/Plant a flag/))
+    fireEvent.click(screen.getByLabelText(/Start the agent right away/))
+    const go = await screen.findByRole('button', { name: /Create engagement/ })
+    fireEvent.click(go)
+    await waitFor(() => expect(createEngagement).toHaveBeenCalled())
+    expect(createEngagement).toHaveBeenCalledWith(expect.objectContaining({
+      description: expect.stringContaining('Flag mode'),
+      goals: expect.arrayContaining([expect.stringContaining('Prove access with a flag')]),
+      constraints: expect.arrayContaining([expect.objectContaining({ type: 'allow', text: expect.stringContaining('proof-of-access marker') })]),
+    }))
+  })
 })

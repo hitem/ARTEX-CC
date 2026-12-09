@@ -42,6 +42,13 @@ Stop when the goals are met or nothing useful is left to test, and end with a sh
 const DEFAULT_GOALS = `Find exploitable vulnerabilities in the approved scope
 Prove each finding with evidence and record it in artex`
 
+// "Plant a flag" style: an authorized red-team engagement where proof of access is a flag, so the
+// blue team has a trace to hunt. Added to the prompt, goals and allowed rules only when ticked.
+const FLAG_PROMPT =
+  'Flag mode (authorized red team): where you reach a place that proves a finding, capture the flag present there if any, or plant one unique marker as proof. Put the flag value and its exact location in the finding\'s PoC so the blue team can find the trace. Do not change anything else on the target, and do not plant where it would disrupt a live system.'
+const FLAG_GOAL = 'Prove access with a flag where possible: capture the flag at a place that proves a finding, or plant a unique marker there, and record its value and location in the PoC'
+const FLAG_ALLOW = 'Planting a single unique proof-of-access marker (flag) where it proves a finding, and only there'
+
 const lines = (s: string) =>
   s
     .split('\n')
@@ -62,6 +69,7 @@ export default function NewEngagement() {
   const [allowText, setAllowText] = useState('')
   const [creds, setCreds] = useState<CredentialEntry[]>([])
   const [profileId, setProfileId] = useState('')
+  const [plantFlag, setPlantFlag] = useState(false)
   const [runNow, setRunNow] = useState(true)
   const [minutes, setMinutes] = useState(60)
   const [maxCommands, setMaxCommands] = useState(500)
@@ -83,14 +91,16 @@ export default function NewEngagement() {
   const submit = useMutation({
     mutationFn: async () => {
       setStage('Creating the engagement…')
+      const fullPrompt = [prompt.trim(), plantFlag ? FLAG_PROMPT : ''].filter(Boolean).join('\n\n')
       const created = await createEngagement({
         goal: goal.trim(),
-        description: prompt.trim() || undefined,
+        description: fullPrompt || undefined,
         scope,
-        goals: lines(goalsText),
+        goals: [...lines(goalsText), ...(plantFlag ? [FLAG_GOAL] : [])],
         constraints: [
           ...lines(denyText).map(text => ({ type: 'deny' as const, text })),
           ...lines(allowText).map(text => ({ type: 'allow' as const, text })),
+          ...(plantFlag ? [{ type: 'allow' as const, text: FLAG_ALLOW }] : []),
         ],
         credentials: creds.filter(c => c.domain.trim() && c.secret.trim()),
         profile_id: profileId || undefined,
@@ -102,7 +112,7 @@ export default function NewEngagement() {
           await startLaunch({
             task_id: created.task_id,
             profile_id: profileId || undefined,
-            instructions: prompt.trim() || undefined,
+            instructions: fullPrompt || undefined,
             minutes,
             max_commands: maxCommands,
             max_turns: maxTurns,
@@ -200,6 +210,15 @@ export default function NewEngagement() {
             <Label htmlFor="ne-goals">Goals (optional, one per line)</Label>
             <Textarea id="ne-goals" rows={2} value={goalsText} placeholder="Find ways to read another tenant's data" onChange={e => setGoalsText(e.target.value)} />
           </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={plantFlag} onChange={e => setPlantFlag(e.target.checked)} />
+            <span>
+              Plant a flag to prove access where possible
+              <span className="block text-xs text-muted-foreground">
+                Authorized red-team style: the agent captures or plants a unique marker where it proves a finding and puts it in the PoC, so the blue team has a trace to hunt. Adds a goal and an allowed-action rule.
+              </span>
+            </span>
+          </label>
         </CardContent>
       </Card>
 
