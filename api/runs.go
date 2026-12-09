@@ -79,6 +79,7 @@ func (a *API) registerRunRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/overview/items", a.handleOverviewItems)
 	mux.HandleFunc("GET /api/pocs", a.handlePoCs) // pocs.go
 	mux.HandleFunc("GET /api/pocs/content", a.handlePoCContent)
+	mux.HandleFunc("POST /api/findings/{id}/poc", a.handleSavePoC)
 }
 
 func (a *API) loadRunsLocked() {
@@ -373,20 +374,20 @@ type activityOverviewer interface {
 
 // OverviewEngagement is one engagement's share of the activity and traffic.
 type OverviewEngagement struct {
-	TaskID    int64          `json:"task_id"`
-	Name      string         `json:"name"`
-	Status    string         `json:"status"`
-	Requests  int            `json:"requests"`
-	Hosts     int            `json:"hosts"`
-	Errors    int            `json:"errors"`
-	Activity  map[string]int `json:"activity"` // kind -> count
-	Tools     []ToolCount    `json:"tools"`
-	Runs      int            `json:"runs"`
-	Findings  int            `json:"findings"`
-	Severity  map[string]int `json:"severity,omitempty"` // open findings by severity
-	PoCs      int            `json:"pocs"`               // saved PoCs (pocs.go)
-	PoCsLoose int            `json:"pocs_unsaved"`       // PoC files written but never saved to a finding
-	Last      string         `json:"last,omitempty"`
+	TaskID      int64          `json:"task_id"`
+	Name        string         `json:"name"`
+	Status      string         `json:"status"`
+	Requests    int            `json:"requests"`
+	Hosts       int            `json:"hosts"`
+	Errors      int            `json:"errors"`
+	Activity    map[string]int `json:"activity"` // kind -> count
+	Tools       []ToolCount    `json:"tools"`
+	Runs        int            `json:"runs"`
+	Findings    int            `json:"findings"`
+	Severity    map[string]int `json:"severity,omitempty"` // open findings by severity
+	PoCs        int            `json:"pocs"`               // open findings with a runnable PoC (pocs.go)
+	PoCsMissing int            `json:"pocs_missing"`       // open findings without one
+	Last        string         `json:"last,omitempty"`
 }
 
 type ToolCount struct {
@@ -408,6 +409,7 @@ type overview struct {
 	Runs        []overviewRun        `json:"runs"`
 	Untagged    int                  `json:"untagged_requests"`
 	ActiveTask  int64                `json:"active_task_id"`
+	StartupTask int64                `json:"startup_task_id"` // fork: the engagement artex starts on (setup and self-tests)
 }
 
 func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -421,6 +423,7 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 	byTask := map[int64]*OverviewEngagement{}
 	out := overview{Totals: map[string]int{}}
 	out.ActiveTask, _ = a.activeEngagement()
+	out.StartupTask = a.taskID
 	for _, e := range engs {
 		oe := &OverviewEngagement{TaskID: e.ID, Name: e.Goal, Status: e.Status, Activity: map[string]int{}, Findings: e.FindingCount}
 		byExp[e.ExplorationID], byTask[e.ID] = oe, oe
@@ -486,9 +489,9 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	for id, c := range a.pocCounts(ctx) {
 		if oe := byTask[id]; oe != nil {
-			oe.PoCs, oe.PoCsLoose = c[0], c[1]
+			oe.PoCs, oe.PoCsMissing = c[0], c[1]
 			out.Totals["pocs"] += c[0]
-			out.Totals["pocs_unsaved"] += c[1]
+			out.Totals["pocs_missing"] += c[1]
 		}
 	}
 	out.Totals["runs"] = len(out.Runs)

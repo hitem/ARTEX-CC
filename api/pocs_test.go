@@ -12,19 +12,32 @@ import (
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
 
-func TestPoCNames(t *testing.T) {
-	for _, p := range []string{"poc.sh", "scripts/poc_xss.py", "/work/exploit-idor.py", "repro2.sh", "site/2026-12-09/pocs/a.txt", `work\proof_of_concept.http`, "PoC-sqli.py"} {
+func TestPoCClass(t *testing.T) {
+	cases := []struct{ kind, name, want string }{
+		{"poc", "poc-7-idor.sh", "poc"},
+		{"poc", "curl-command.txt", "poc"},        // the agent said it is the PoC
+		{"poc_output", "poc_exploit.py", "poc"},   // a script is runnable, whatever its kind
+		{"poc_output", "out.txt", "output"},       // what a PoC printed
+		{"poc_output", "F1_ssrf_poc.md", "notes"}, // a write-up is not a PoC
+		{"poc", "writeup.md", "notes"},
+		{"other", "nuclei-poc.yaml", "poc"},
+		{"other", "headers.txt", ""},
+		{"screenshot", "home.png", ""},
+	}
+	for _, c := range cases {
+		if got := PoCClass(c.kind, c.name); got != c.want {
+			t.Errorf("PoCClass(%q, %q) = %q, want %q", c.kind, c.name, got, c.want)
+		}
+	}
+	for _, p := range []string{"scripts/poc_xss.py", "/work/exploit-idor.py", "repro2.sh", `work\proof_of_concept.http`, "PoC-sqli.py"} {
 		if !IsPoCPath(p) {
-			t.Errorf("%q should be a PoC", p)
+			t.Errorf("%q should be a written PoC", p)
 		}
 	}
-	for _, p := range []string{"", "report.md", "scripts/run_all.sh", "reproducible.md", "pocket.txt", "/work/expose.txt"} {
+	for _, p := range []string{"", "report.md", "scripts/run_all.sh", "poc-notes.md", "poc_output.txt", "pocket.py"} {
 		if IsPoCPath(p) {
-			t.Errorf("%q should not be a PoC", p)
+			t.Errorf("%q should not be a written PoC", p)
 		}
-	}
-	if !IsPoCEvidence("poc_output", "out.txt") || !IsPoCEvidence("poc", "x") || IsPoCEvidence("screenshot", "home.png") {
-		t.Error("evidence kinds")
 	}
 }
 
@@ -34,27 +47,19 @@ func (s *pocStore) ListEngagements(context.Context) ([]tools.EngagementSummary, 
 	return []tools.EngagementSummary{{ID: 4, ExplorationID: 40, Goal: "example.com"}}, nil
 }
 
-func TestPoCListAndContent(t *testing.T) {
+func TestPoCContent(t *testing.T) {
 	dir := t.TempDir()
 	es := evidence.NewStore(dir)
 	ctx := context.Background()
-	saved, err := es.Save(ctx, 4, 7, "poc", "poc-idor.sh", bytes.NewBufferString("curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.com/a\n"))
+	saved, err := es.Save(ctx, 4, 7, "poc", "poc-7-idor.sh", bytes.NewBufferString("curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.com/a\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := es.Save(ctx, 4, 7, "screenshot", "home.png", bytes.NewBufferString("png")); err != nil {
-		t.Fatal(err)
-	}
-	a := New(&pocStore{}, nil, 4, 40, WithDataDir(dir), WithEvidence(es))
-	items, err := a.pocList(ctx, 0)
+	shot, err := es.Save(ctx, 4, 7, "screenshot", "home.png", bytes.NewBufferString("png"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 1 || items[0].ID != saved.ID || items[0].FindingID != 7 || items[0].Source != "saved" {
-		t.Fatalf("items: %+v", items)
-	}
-
-	h := a.Handler()
+	h := New(&pocStore{}, nil, 4, 40, WithDataDir(dir), WithEvidence(es)).Handler()
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -70,18 +75,33 @@ func TestPoCListAndContent(t *testing.T) {
 	if bytes.Contains([]byte(body.Text), []byte("abcdefghijklmnop")) {
 		t.Error("bearer token not masked")
 	}
-	for _, bad := range []string{"../../etc/passwd", "ev*", "evxyz"} {
+	for _, bad := range []string{"../../etc/passwd", "ev*", "evxyz", shot.ID} {
 		if rec := get("/api/pocs/content?id=" + bad); rec.Code == http.StatusOK {
-			t.Errorf("%q accepted", bad)
+			t.Errorf("%q served", bad)
 		}
 	}
-	// A screenshot is evidence but no PoC: not served here.
-	all, _ := es.List(ctx, 4, nil)
-	for _, ev := range all {
-		if ev.Kind == "screenshot" {
-			if rec := get("/api/pocs/content?id=" + ev.ID); rec.Code == http.StatusOK {
-				t.Error("non-PoC evidence served")
-			}
+}
+
+func TestSavePoCValidation(t *testing.T) {
+	es := evidence.NewStore(t.TempDir())
+	h := New(&pocStore{}, nil, 4, 40, WithDataDir(t.TempDir()), WithEvidence(es)).Handler()
+	post := func(body string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/findings/7/poc", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, b := range []string{`{"text":""}`, `{"name":"../x.sh","text":"echo"}`, `{"name":"a b.sh","text":"echo"}`, `not json`} {
+		if code := post(b); code == http.StatusOK {
+			t.Errorf("%s accepted", b)
 		}
+	}
+	// A valid body for a finding the store cannot place is refused, never saved elsewhere.
+	if code := post(`{"text":"curl https://example.com"}`); code != http.StatusNotFound {
+		t.Errorf("unknown finding: %d, want 404", code)
+	}
+	if evs, _ := es.List(context.Background(), 4, nil); len(evs) != 0 {
+		t.Errorf("saved %d files", len(evs))
 	}
 }

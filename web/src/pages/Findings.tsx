@@ -809,7 +809,7 @@ function DetailPanel({
         )}
 
         {detail.traffic_bindings && detail.traffic_bindings.length > 0 && (
-          <TrafficEvidence bindings={detail.traffic_bindings} title={`#${detail.id} ${detail.name || detail.vulnclass}`} />
+          <TrafficEvidence bindings={detail.traffic_bindings} findingId={detail.id} title={`#${detail.id} ${detail.name || detail.vulnclass}`} />
         )}
 
         <div className="mt-2 border-t border-border pt-3 text-center text-xs text-muted-foreground">

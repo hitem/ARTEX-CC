@@ -32,6 +32,8 @@ function hasHighSeverity(findingList: Record<string, unknown>[]): boolean {
 
 const NAV_CLOSED_KEY = 'artex-nav-closed'
 
+const onPage = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'))
+
 /** Which sections are closed: the remembered choice, else the section's default. */
 function readClosedGroups(): Record<string, boolean> {
   const out: Record<string, boolean> = {}
@@ -64,6 +66,13 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
 
   useEffect(() => {
     if (location.pathname === '/findings') clearUnread()
+  }, [location.pathname])
+
+  // Going to a page opens its section once; the arrows still close it again.
+  useEffect(() => {
+    const g = navGroups.find((g) => g.items.some((i) => onPage(location.pathname, i.to)))
+    if (g && closedGroups[g.label]) toggleGroup(g.label, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname])
 
   useEffect(() => {
@@ -114,9 +123,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
       </div>
       <nav className={cn('flex-1 space-y-2 overflow-y-auto px-2 py-2', !collapsed && 'md:px-3')}>
         {navGroups.map((group, gi) => {
-          // A section holding the page you are on is always open, so the page stays visible.
-          const here = group.items.some((i) => (i.to === '/' ? location.pathname === '/' : location.pathname.startsWith(i.to)))
-          const open = group.bare || here || !closedGroups[group.label]
+          const open = group.bare || !closedGroups[group.label]
           return (
             <Collapsible
               key={group.label}
@@ -138,14 +145,20 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                     <span className="truncate text-[10px] font-normal normal-case tracking-normal text-muted-foreground/80">{engagement.goal}</span>
                   )}
                 </span>
-                <ChevronDown className={cn('h-3 w-3 shrink-0 transition-transform', !open && '-rotate-90', here && 'opacity-30')} />
+                <ChevronDown className={cn('h-3 w-3 shrink-0 transition-transform', !open && '-rotate-90')} />
               </CollapsibleTrigger>
               )}
               <CollapsibleContent
                 forceMount
                 className={cn(
                   'space-y-1 pt-1',
-                  !mobileOpen && (collapsed ? 'data-[state=closed]:block' : 'data-[state=closed]:max-md:block'),
+                  // Closed sections hide their pages, except where the menu shows icons only (collapsed,
+                  // or a narrow window): there every page keeps its icon.
+                  mobileOpen
+                    ? 'data-[state=closed]:hidden'
+                    : collapsed
+                      ? 'data-[state=closed]:block'
+                      : 'data-[state=closed]:hidden max-md:data-[state=closed]:block',
                 )}
               >
                 {group.items.map(({ to, icon: Icon, label, badgeKey, hint }) => {

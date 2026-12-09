@@ -40,7 +40,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
 
   const tabs: { id: Tab; label: string; icon: typeof Globe; count: number; hint?: string }[] = [
     { id: 'findings', label: 'Findings', icon: Bug, count: e.findings ?? 0 },
-    { id: 'pocs', label: 'PoCs', icon: FlaskConical, count: e.pocs ?? 0, hint: e.pocs_unsaved ? `${n(e.pocs_unsaved)} PoC files written but not saved to a finding` : undefined },
+    { id: 'pocs', label: 'PoCs', icon: FlaskConical, count: e.pocs ?? 0, hint: e.pocs_missing ? `${n(e.pocs_missing)} open finding(s) without a runnable PoC` : undefined },
     { id: 'requests', label: 'Network', icon: Globe, count: e.requests, hint: `${n(e.hosts)} hosts, ${n(e.errors)} errors` },
     { id: 'command', label: 'Commands', icon: Terminal, count: act.command ?? 0 },
     { id: 'file_read', label: 'Files read', icon: FileText, count: act.file_read ?? 0 },

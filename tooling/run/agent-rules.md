@@ -71,9 +71,11 @@ Engagement (artex task id): {{TASK}}. The artex MCP server (`artex` tools) is yo
   endpoints, methods, parameter places, encodings); never rotate exits or fingerprints.
 - Every confirmed issue: `report_finding` (name, vulnclass, summary with where/impact/fix, raw
   evidence, asset_ids, severity by shown impact), `save_evidence` for longer output,
-  `bind_finding_traffic` for the recorded request. A PoC you write (script, request file,
-  command) goes onto its finding with `save_evidence`: kind `poc` for the PoC, `poc_output` for
-  what it printed, named `poc-<finding id>-<what>.<ext>`. Coverage with `record_coverage`, including
+  `bind_finding_traffic` for the recorded request. Every finding gets a PoC a reader can run:
+  a note (`add_finding_note`, kind `poc`) in markdown with what it proves, the command(s) in
+  ```bash blocks, expected-if-fixed vs observed, the control and a verdict; long scripts or
+  several files also as `save_evidence` kind `poc` (`poc-<finding id>-<what>.<ext>`, comments at
+  the top), their output as `poc_output`. A write-up without commands is not a PoC. Coverage with `record_coverage`, including
   what you could not test and what would unblock it.
 - Needs explicit written authorization in the engagement first: AD/internal networks, AV/EDR
   evasion, C2/exfiltration, persistence, lateral movement, credential attacks, wireless/IoT

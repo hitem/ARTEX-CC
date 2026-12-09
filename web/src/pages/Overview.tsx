@@ -21,6 +21,7 @@ import { setSelectedTask, withTask } from '../lib/engagement'
 import { cn } from '../lib/utils'
 
 const PAGE = 15
+const RUN_PAGE = 25
 
 export default function Overview() {
   const navigate = useNavigate()
@@ -31,6 +32,8 @@ export default function Overview() {
   const [page, setPage] = useState(0)
   const selRef = useRef<HTMLDivElement>(null)
   const [runId, setRunId] = useState<string | null>(null)
+  const [runPage, setRunPage] = useState(0)
+  const [showTestRuns, setShowTestRuns] = useState(false)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [pocsOpen, setPocsOpen] = useState(false)
   const show = (d: Detail) => {
@@ -46,9 +49,16 @@ export default function Overview() {
   const tools = mergeTools(shown)
   const sum = (k: string) => shown.reduce((s, e) => s + (e.activity?.[k] ?? 0), 0)
   const pocs = shown.reduce((s, e) => s + (e.pocs ?? 0), 0)
-  const pocsUnsaved = shown.reduce((s, e) => s + (e.pocs_unsaved ?? 0), 0)
+  const pocsMissing = shown.reduce((s, e) => s + (e.pocs_missing ?? 0), 0)
   const requests = eng === null ? q.data?.totals.requests ?? 0 : shown.reduce((s, e) => s + e.requests, 0)
   const selectedRun = shownRuns.find(r => r.run === runId)
+  // Test runs: on the startup engagement (setup and self-tests), or finished without doing anything.
+  const isTestRun = (r: (typeof runs)[number]) =>
+    r.task_id === q.data?.startup_task_id || (!!r.stopped && !r.requests && !r.files && !r.installs)
+  const testRuns = shownRuns.filter(isTestRun).length
+  const listedRuns = showTestRuns ? shownRuns : shownRuns.filter(r => !isTestRun(r))
+  const runPages = Math.max(1, Math.ceil(listedRuns.length / RUN_PAGE))
+  const pageRuns = listedRuns.slice(Math.min(runPage, runPages - 1) * RUN_PAGE, Math.min(runPage, runPages - 1) * RUN_PAGE + RUN_PAGE)
 
   const launches = useQuery({ queryKey: ['launches', 'all'], queryFn: () => listLaunches(), refetchInterval: 10_000 })
   const lastLaunch = useMemo(() => {
@@ -112,7 +122,7 @@ export default function Overview() {
           onClick={() => show({ kind: 'file_write', task: eng })} active={detail?.kind === 'file_write' && !detail.tool} />
         <Stat icon={PackagePlus} title="Installs" value={n(sum('install'))}
           onClick={() => show({ kind: 'install', task: eng })} active={detail?.kind === 'install' && !detail.tool} />
-        <Stat icon={FlaskConical} title="PoCs" value={n(pocs)} hint={pocsUnsaved ? `${n(pocsUnsaved)} not saved to a finding` : 'saved to findings'}
+        <Stat icon={FlaskConical} title="PoCs" value={n(pocs)} hint={pocsMissing ? `${n(pocsMissing)} finding(s) without one` : 'every open finding has one'}
           onClick={() => {
             setDetail(null)
             setPocsOpen(o => !o)
@@ -199,7 +209,7 @@ export default function Overview() {
                       <SeverityCounts counts={e.severity} />
                     )}
                   </TableCell>
-                  <NumCell value={(e.pocs ?? 0) + (e.pocs_unsaved ?? 0)} onClick={() => select(e.task_id, 'pocs')} />
+                  <NumCell value={e.pocs} onClick={() => select(e.task_id, 'pocs')} />
                   <NumCell value={e.requests} onClick={() => select(e.task_id, 'requests')} />
                   <TableCell className="text-right tabular-nums">{n(e.errors)}</TableCell>
                   <NumCell value={e.activity?.command} onClick={() => select(e.task_id, 'command')} />
@@ -274,7 +284,13 @@ export default function Overview() {
         <Card className="lg:col-span-2">
           <CardHeader><CardTitle>Runs</CardTitle></CardHeader>
           <CardContent>
-            {shownRuns.length === 0 ? (
+            {testRuns > 0 && (
+              <label className="mb-2 flex items-center gap-1 text-xs text-muted-foreground">
+                <input type="checkbox" checked={showTestRuns} onChange={e => { setShowTestRuns(e.target.checked); setRunPage(0) }} />
+                show {testRuns} test and empty run{testRuns > 1 ? 's' : ''} (startup engagement, or nothing recorded)
+              </label>
+            )}
+            {listedRuns.length === 0 ? (
               <div className="text-sm text-muted-foreground">No runs yet. Start one with New engagement (top bar) or from an engagement's dashboard.</div>
             ) : (
               <Table>
@@ -286,13 +302,13 @@ export default function Overview() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {shownRuns.map(r => (
-                    <TableRow key={r.run} className={cn('cursor-pointer', runId === r.run && 'bg-muted')} onClick={() => setRunId(runId === r.run ? null : r.run)}>
+                  {pageRuns.map(r => (
+                    <TableRow key={r.run} className={cn('cursor-pointer', runId === r.run && 'bg-muted', isTestRun(r) && 'opacity-60')} onClick={() => setRunId(runId === r.run ? null : r.run)}>
                       <TableCell className="font-mono text-xs">
                         {r.run}
                         {!r.stopped && <Badge variant="get" className="ml-2">running</Badge>}
                       </TableCell>
-                      <TableCell className="max-w-[12rem] truncate text-xs">{names.get(r.task_id) ?? `#${r.task_id}`}</TableCell>
+                      <TableCell className="max-w-[12rem] truncate text-xs">{names.get(r.task_id) ?? ''} <span className="text-muted-foreground">#{r.task_id}</span></TableCell>
                       <TableCell className="text-xs text-muted-foreground">{when(r.started)}</TableCell>
                       <TableCell className="text-xs">{duration(r.started, r.stopped)}</TableCell>
                       <TableCell className="text-right tabular-nums">{n(r.requests)}</TableCell>
@@ -303,6 +319,18 @@ export default function Overview() {
                   ))}
                 </TableBody>
               </Table>
+            )}
+            {runPages > 1 && (
+              <nav className="mt-3 flex items-center justify-end gap-1 text-sm" aria-label="Run pages">
+                <span className="mr-2 text-xs text-muted-foreground">{listedRuns.length} runs</span>
+                <button className="rounded border p-1 hover:bg-muted disabled:opacity-40" disabled={runPage === 0} onClick={() => setRunPage(runPage - 1)} aria-label="Previous runs">
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="px-2 text-xs tabular-nums">{Math.min(runPage, runPages - 1) + 1} / {runPages}</span>
+                <button className="rounded border p-1 hover:bg-muted disabled:opacity-40" disabled={runPage >= runPages - 1} onClick={() => setRunPage(runPage + 1)} aria-label="Next runs">
+                  <ChevronRight className="size-4" />
+                </button>
+              </nav>
             )}
           </CardContent>
         </Card>

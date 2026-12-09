@@ -282,10 +282,15 @@ When asked to test a new target (for example "pentest example.com"):
    - `evidence`: the raw proof (the request and the relevant response lines, the DNS answer,
      the command and its output, trimmed), not a description of it. Also `save_evidence` for
      longer output, and `bind_finding_traffic` to link the recorded request from Traffic.
-   - PoCs: every script, request file or command you write to prove a finding is saved with
-     `save_evidence` on that finding: kind `poc` for the PoC itself, `poc_output` for what it
-     printed, file names `poc-<finding id>-<what>.<ext>` (no tokens or passwords in them). The
-     dashboard's PoCs tab lists them; a PoC file written but never saved shows there as a gap.
+   - PoC: something a reader can run or paste to reproduce the finding, never only a
+     description. Write it as a PoC note on the finding (`add_finding_note`, kind `poc`), in
+     markdown: what it proves; the command(s) in fenced code blocks (```bash); expected if
+     fixed vs observed; the control request and its result; a verdict; the bound traffic ids.
+     A script too long to read inline, or several files, also goes on the finding with
+     `save_evidence` kind `poc` (`poc-<finding id>-<what>.<ext>`, comments at the top: what it
+     proves, how to run it, what to expect); what it printed is kind `poc_output`. A `.md`
+     without commands is notes, not a PoC. No tokens or passwords in any of them. The PoCs tab
+     shows each finding's PoC and flags findings without one.
    - `asset_ids`: the affected assets (`list_assets`); add them with `insert_assets` first.
    - Severity by real impact on this target, not by checklist: missing hardening headers on a
      static site with no logins or forms is `low`; `Access-Control-Allow-Origin: *` on public

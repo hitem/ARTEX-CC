@@ -1,21 +1,24 @@
 package api
 
-// Fork addition: PoCs, the proof-of-concept scripts and their output that agents made during an
-// engagement, in one list (the PoCs tab on the Overview and on each engagement's dashboard).
+// Fork addition: PoCs per finding (the PoCs tab on the Overview and on each engagement's dashboard).
 //
-//   GET /api/pocs[?task=]        PoCs, newest first (web session)
-//   GET /api/pocs/content?id=    one saved PoC as text, secrets masked, at most 256 KiB
+// A PoC is something you can run or copy to reproduce the finding: a write-up with the commands
+// in code blocks (an agent's "poc" answer in the finding's thread, or a saved .md that holds
+// code), a script, a curl or HTTP request file, a nuclei template. What it printed is its output,
+// and a write-up without any code is notes; both are shown with the finding but never count as
+// its PoC. A finding with recorded requests bound
+// to it (bind_finding_traffic) can always get a runnable PoC built from them (web/src/lib/curl.ts),
+// and that script can be saved on the finding as its PoC.
 //
-// Two sources:
-//   saved    evidence in artex (save_evidence) of kind poc or poc_output, or any evidence whose
-//            file name says it is a PoC (poc, exploit, repro, ...). Linked to its finding.
-//   written  a file an agent wrote or edited (the activity log) whose path says it is a PoC.
-//            Only the path is known; "saved" tells whether a saved PoC has the same file name.
-//            A written PoC that is not saved is a gap: it is not attached to any finding.
+//   GET  /api/pocs[?task=]           every open finding with its PoCs, outputs and notes (web session)
+//   GET  /api/pocs/content?id=       one saved file as text, secrets masked, at most 256 KiB
+//   POST /api/findings/{id}/poc      {name, text}: save a PoC script on the finding (evidence kind poc)
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -28,7 +31,7 @@ import (
 	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
 )
 
-// WithEvidence gives the web API read access to the evidence store (PoCs tab).
+// WithEvidence gives the web API the evidence store (PoCs tab).
 func WithEvidence(es *evidence.Store) Option {
 	return func(a *API) { a.evidence = es }
 }
@@ -37,67 +40,98 @@ var (
 	// A PoC by name: poc, pocs, exploit(s), repro, reproduce, proof, as a word of the path.
 	pocNameRE  = regexp.MustCompile(`(?i)(^|[/\\_.\-\s])(pocs?|exploits?|repro|reproducer|reproduce|proof)([/\\_.\-\s]|[0-9]|$)`)
 	evidenceRE = regexp.MustCompile(`^ev[0-9a-f]{16}$`)
+	pocFileRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$`)
+	// Files you can run or paste to reproduce something.
+	runnableExt = map[string]bool{
+		".sh": true, ".bash": true, ".zsh": true, ".py": true, ".js": true, ".mjs": true, ".ts": true, ".rb": true,
+		".pl": true, ".php": true, ".ps1": true, ".go": true, ".rs": true, ".java": true, ".c": true, ".cpp": true,
+		".html": true, ".htm": true, ".svg": true, ".http": true, ".req": true, ".curl": true, ".yaml": true, ".yml": true,
+	}
+	notesExt = map[string]bool{".md": true, ".markdown": true, ".rst": true}
 )
 
 const pocMaxBytes = 256 << 10
 
-// IsPoCEvidence reports whether an evidence item is a PoC.
-func IsPoCEvidence(kind, filename string) bool {
-	return kind == "poc" || kind == "poc_output" || pocNameRE.MatchString(filename)
+// PoCClass sorts an evidence file: "poc" (runnable), "output", "notes", or "" (not PoC material).
+func PoCClass(kind, filename string) string {
+	ext := strings.ToLower(path.Ext(filename))
+	if kind != "poc" && kind != "poc_output" && !pocNameRE.MatchString(filename) {
+		return ""
+	}
+	switch {
+	case notesExt[ext]:
+		return "notes"
+	case runnableExt[ext], kind == "poc":
+		return "poc"
+	default:
+		return "output"
+	}
 }
 
-// IsPoCPath reports whether a written file's path looks like a PoC.
+// IsPoCPath reports whether a file an agent wrote looks like a runnable PoC.
 func IsPoCPath(p string) bool {
 	p = strings.TrimSpace(p)
-	return p != "" && pocNameRE.MatchString(p)
+	return p != "" && pocNameRE.MatchString(p) && runnableExt[strings.ToLower(path.Ext(strings.ReplaceAll(p, `\`, "/")))]
 }
 
-// PoCItem is one row of the PoCs tab.
-type PoCItem struct {
-	Source      string `json:"source"` // saved | written
-	TaskID      int64  `json:"task_id"`
-	Engagement  string `json:"engagement"`
-	ID          string `json:"id,omitempty"` // evidence id (saved)
-	FindingID   int64  `json:"finding_id,omitempty"`
-	FindingName string `json:"finding_name,omitempty"`
-	Severity    string `json:"severity,omitempty"`
-	Kind        string `json:"kind,omitempty"` // evidence kind (saved), file_write or file_edit (written)
-	Name        string `json:"name"`           // file name (saved) or path (written)
-	Size        int64  `json:"size,omitempty"`
-	When        string `json:"when"`
-	Worker      string `json:"worker,omitempty"`
-	Saved       bool   `json:"saved,omitempty"` // written: a saved PoC has the same file name
+// PoCFile is one saved file of a finding.
+type PoCFile struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Size int64  `json:"size"`
+	When string `json:"when"`
 }
 
-type findingLabel struct{ name, severity string }
-
-func (a *API) findingLabels(ctx context.Context, ids []int64) map[int64]findingLabel {
-	out := map[int64]findingLabel{}
-	q, ok := a.store.(dbQuerier)
-	if !ok {
-		return out
-	}
-	for _, id := range ids {
-		rows, err := q.QueryContext(ctx, `SELECT COALESCE(NULLIF(name, ''), LEFT(summary, 120)), severity FROM findings WHERE id = $1`, id)
-		if err != nil {
-			continue
-		}
-		if rows.Next() {
-			var l findingLabel
-			if rows.Scan(&l.name, &l.severity) == nil {
-				out[id] = l
-			}
-		}
-		rows.Close()
-	}
-	return out
+// PoCFinding is one row of the PoCs tab.
+type PoCFinding struct {
+	TaskID     int64     `json:"task_id"`
+	Engagement string    `json:"engagement"`
+	FindingID  int64     `json:"finding_id"`
+	Name       string    `json:"name"`
+	Severity   string    `json:"severity"`
+	Resolved   bool      `json:"resolved,omitempty"`
+	Requests   int       `json:"requests"` // recorded requests bound to it: a PoC can be built from them
+	Writeups   []PoCNote `json:"writeups"` // the agent's PoC answers in the finding's thread, newest first
+	PoCs       []PoCFile `json:"pocs"`
+	Outputs    []PoCFile `json:"outputs"`
+	Notes      []PoCFile `json:"notes"`
 }
 
-// pocList gathers the PoCs of one engagement (task != 0) or of all.
-func (a *API) pocList(ctx context.Context, task int64) ([]PoCItem, error) {
+// PoCNote is an agent's PoC write-up in the finding's thread (markdown).
+type PoCNote struct {
+	ID   int64  `json:"id"`
+	Kind string `json:"kind"`
+	Body string `json:"body"`
+	When string `json:"when"`
+}
+
+// Runnable reports whether the finding has a PoC you can run: a write-up, a saved script, or
+// one built from its recorded requests.
+func (f PoCFinding) Runnable() bool { return len(f.Writeups) > 0 || len(f.PoCs) > 0 || f.Requests > 0 }
+
+const maxWriteup = 64 << 10
+
+// PoCWritten is a PoC-like script an agent wrote that is not saved on any finding.
+type PoCWritten struct {
+	TaskID     int64  `json:"task_id"`
+	Engagement string `json:"engagement"`
+	Path       string `json:"path"`
+	When       string `json:"when"`
+	Worker     string `json:"worker,omitempty"`
+}
+
+type pocReport struct {
+	Findings []PoCFinding `json:"findings"`
+	Unsaved  []PoCWritten `json:"unsaved"`
+}
+
+// pocList gathers the PoC picture of one engagement (task != 0) or of all.
+func (a *API) pocList(ctx context.Context, task int64) (pocReport, error) {
+	out := pocReport{Findings: []PoCFinding{}, Unsaved: []PoCWritten{}}
 	engs, err := a.store.ListEngagements(ctx)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	names, byExp := map[int64]string{}, map[int64]int64{}
 	var exp int64
@@ -107,11 +141,54 @@ func (a *API) pocList(ctx context.Context, task int64) ([]PoCItem, error) {
 			exp = e.ExplorationID
 		}
 	}
-	var out []PoCItem
-	savedNames := map[int64]map[string]bool{} // task -> file names saved
+	if task != 0 && exp == 0 {
+		return out, nil
+	}
+	rows := map[int64]*PoCFinding{}
+	var order []int64
+	if q, ok := a.store.(dbQuerier); ok {
+		r, err := q.QueryContext(ctx, `SELECT f.id, t.exploration_id, COALESCE(NULLIF(f.name, ''), LEFT(f.summary, 120)), f.severity,
+			f.resolved_at IS NOT NULL, (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id = f.id)
+			FROM findings f JOIN tasks t ON t.id = f.task_id
+			WHERE NOT f.dismissed AND f.merged_into IS NULL AND ($1 = 0 OR t.exploration_id = $1)
+			ORDER BY f.id DESC`, exp)
+		if err != nil {
+			return out, err
+		}
+		for r.Next() {
+			var f PoCFinding
+			var fexp int64
+			if r.Scan(&f.FindingID, &fexp, &f.Name, &f.Severity, &f.Resolved, &f.Requests) != nil {
+				continue
+			}
+			if f.TaskID = byExp[fexp]; f.TaskID == 0 {
+				continue
+			}
+			f.Engagement = names[f.TaskID]
+			f.Writeups, f.PoCs, f.Outputs, f.Notes = []PoCNote{}, []PoCFile{}, []PoCFile{}, []PoCFile{}
+			rows[f.FindingID] = &f
+			order = append(order, f.FindingID)
+		}
+		r.Close()
+		// The agent's answers in the thread that are PoCs: kind poc, or a retest/answer with code.
+		n, err := q.QueryContext(ctx, `SELECT n.id, n.finding_id, n.kind, LEFT(n.body, $2), n.created_at::text
+			FROM finding_notes n JOIN findings f ON f.id = n.finding_id JOIN tasks t ON t.id = f.task_id
+			WHERE n.author = 'agent' AND (n.kind = 'poc' OR (n.kind IN ('retest', 'answer') AND position('`+"```"+`' in n.body) > 0))
+			  AND ($1 = 0 OR t.exploration_id = $1)
+			ORDER BY n.id DESC`, exp, maxWriteup)
+		if err == nil {
+			for n.Next() {
+				var w PoCNote
+				var fid int64
+				if n.Scan(&w.ID, &fid, &w.Kind, &w.Body, &w.When) == nil && rows[fid] != nil {
+					rows[fid].Writeups = append(rows[fid].Writeups, w)
+				}
+			}
+			n.Close()
+		}
+	}
+	saved := map[int64]map[string]bool{} // task -> file names saved as PoCs
 	if a.evidence != nil {
-		var fids []int64
-		seen := map[int64]bool{}
 		for _, e := range engs {
 			if task != 0 && e.ID != task {
 				continue
@@ -121,91 +198,121 @@ func (a *API) pocList(ctx context.Context, task int64) ([]PoCItem, error) {
 				continue
 			}
 			for _, ev := range evs {
-				if !IsPoCEvidence(ev.Kind, ev.Filename) {
+				class := PoCClass(ev.Kind, ev.Filename)
+				if class == "" {
 					continue
 				}
-				out = append(out, PoCItem{Source: "saved", TaskID: e.ID, Engagement: e.Goal, ID: ev.ID, FindingID: ev.FindingID,
-					Kind: ev.Kind, Name: ev.Filename, Size: ev.Size, When: ev.CreatedAt})
-				if savedNames[e.ID] == nil {
-					savedNames[e.ID] = map[string]bool{}
+				if class == "poc" {
+					if saved[e.ID] == nil {
+						saved[e.ID] = map[string]bool{}
+					}
+					saved[e.ID][strings.ToLower(ev.Filename)] = true
 				}
-				savedNames[e.ID][strings.ToLower(ev.Filename)] = true
-				if ev.FindingID > 0 && !seen[ev.FindingID] {
-					seen[ev.FindingID] = true
-					fids = append(fids, ev.FindingID)
+				f := rows[ev.FindingID]
+				if f == nil {
+					continue
+				}
+				file := PoCFile{ID: ev.ID, Name: ev.Filename, Kind: ev.Kind, Size: ev.Size, When: ev.CreatedAt}
+				switch class {
+				case "poc":
+					f.PoCs = append(f.PoCs, file)
+				case "notes":
+					// A saved write-up that holds code is a PoC; one without code stays notes.
+					if a.hasCode(ctx, ev.ID) {
+						f.PoCs = append(f.PoCs, file)
+					} else {
+						f.Notes = append(f.Notes, file)
+					}
+				default:
+					f.Outputs = append(f.Outputs, file)
 				}
 			}
 		}
-		labels := a.findingLabels(ctx, fids)
-		for i := range out {
-			if l, ok := labels[out[i].FindingID]; ok {
-				out[i].FindingName, out[i].Severity = l.name, l.severity
-			}
+	}
+	for _, id := range order {
+		out.Findings = append(out.Findings, *rows[id])
+	}
+	sevRank := map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+	rank := func(s string) int {
+		if r, ok := sevRank[strings.ToLower(s)]; ok {
+			return r
 		}
+		return 5
 	}
-	if task != 0 && exp == 0 {
-		return out, nil
-	}
+	sort.SliceStable(out.Findings, func(i, j int) bool {
+		a, b := out.Findings[i], out.Findings[j]
+		if a.Resolved != b.Resolved {
+			return !a.Resolved
+		}
+		return rank(a.Severity) < rank(b.Severity)
+	})
+
 	if ov, ok := a.store.(activityOverviewer); ok {
 		acts, err := ov.ActivityItems(ctx, exp, []string{"file_write", "file_edit"}, "", 5000)
 		if err == nil {
-			latest := map[string]PoCItem{} // task + path -> newest write
+			latest := map[string]PoCWritten{}
 			for _, act := range acts {
 				p := strings.TrimSpace(act.Summary)
-				if !IsPoCPath(p) {
-					continue
-				}
 				tid := byExp[act.ExplorationID]
-				if tid == 0 {
+				if tid == 0 || !IsPoCPath(p) || saved[tid][strings.ToLower(path.Base(strings.ReplaceAll(p, `\`, "/")))] {
 					continue
 				}
 				key := strconv.FormatInt(tid, 10) + "\x00" + p
 				if cur, ok := latest[key]; ok && cur.When >= act.CreatedAt {
 					continue
 				}
-				base := strings.ToLower(path.Base(strings.ReplaceAll(p, `\`, "/")))
-				latest[key] = PoCItem{Source: "written", TaskID: tid, Engagement: names[tid], Kind: act.Kind, Name: p,
-					When: act.CreatedAt, Worker: act.Worker, Saved: savedNames[tid][base]}
+				latest[key] = PoCWritten{TaskID: tid, Engagement: names[tid], Path: p, When: act.CreatedAt, Worker: act.Worker}
 			}
-			for _, it := range latest {
-				out = append(out, it)
+			for _, w := range latest {
+				out.Unsaved = append(out.Unsaved, w)
 			}
+			sort.Slice(out.Unsaved, func(i, j int) bool { return out.Unsaved[i].When > out.Unsaved[j].When })
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].When > out[j].When })
 	return out, nil
 }
 
-// pocCounts returns per engagement the saved PoCs and the written PoCs that were never saved.
+// hasCode reports whether a saved write-up contains a fenced code block.
+func (a *API) hasCode(ctx context.Context, id string) bool {
+	rc, err := a.evidence.Read(ctx, id)
+	if err != nil {
+		return false
+	}
+	defer rc.Close()
+	b, _ := io.ReadAll(io.LimitReader(rc, maxWriteup))
+	return bytes.Contains(b, []byte("```"))
+}
+
+// pocCounts returns per engagement: findings with a runnable PoC, and findings without one.
 func (a *API) pocCounts(ctx context.Context) map[int64][2]int {
 	m := map[int64][2]int{}
-	items, err := a.pocList(ctx, 0)
+	rep, err := a.pocList(ctx, 0)
 	if err != nil {
 		return m
 	}
-	for _, it := range items {
-		c := m[it.TaskID]
-		if it.Source == "saved" {
+	for _, f := range rep.Findings {
+		if f.Resolved {
+			continue
+		}
+		c := m[f.TaskID]
+		if f.Runnable() {
 			c[0]++
-		} else if !it.Saved {
+		} else {
 			c[1]++
 		}
-		m[it.TaskID] = c
+		m[f.TaskID] = c
 	}
 	return m
 }
 
 func (a *API) handlePoCs(w http.ResponseWriter, r *http.Request) {
 	task, _ := strconv.ParseInt(r.URL.Query().Get("task"), 10, 64)
-	items, err := a.pocList(r.Context(), task)
+	rep, err := a.pocList(r.Context(), task)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if items == nil {
-		items = []PoCItem{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "evidence": a.evidence != nil})
+	writeJSON(w, http.StatusOK, rep)
 }
 
 func (a *API) handlePoCContent(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +326,7 @@ func (a *API) handlePoCContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ev, err := a.evidence.Get(r.Context(), id)
-	if err != nil || !IsPoCEvidence(ev.Kind, ev.Filename) {
+	if err != nil || PoCClass(ev.Kind, ev.Filename) == "" {
 		writeError(w, http.StatusNotFound, "no such PoC")
 		return
 	}
@@ -245,4 +352,79 @@ func (a *API) handlePoCContent(w http.ResponseWriter, r *http.Request) {
 		resp["text"] = redactTokens(string(bytes.ToValidUTF8(data, []byte("?"))))
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleSavePoC stores a PoC script on a finding, in the finding's own engagement.
+func (a *API) handleSavePoC(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid finding id")
+		return
+	}
+	if a.evidence == nil {
+		writeError(w, http.StatusNotFound, "evidence store not available")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, pocMaxBytes+4096)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if strings.TrimSpace(body.Text) == "" || len(body.Text) > pocMaxBytes {
+		writeError(w, http.StatusBadRequest, "text: 1 byte to 256 KiB")
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		name = fmt.Sprintf("poc-%d-requests.sh", id)
+	}
+	if !pocFileRE.MatchString(name) {
+		writeError(w, http.StatusBadRequest, "name: letters, digits, dot, dash, underscore")
+		return
+	}
+	task, err := a.findingEngagement(r.Context(), id)
+	if err != nil || task == 0 {
+		writeError(w, http.StatusNotFound, "finding not found")
+		return
+	}
+	ev, err := a.evidence.Save(r.Context(), task, id, "poc", name, strings.NewReader(body.Text))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "save PoC: "+err.Error())
+		return
+	}
+	a.Broadcast(eventFindingsChanged, map[string]any{"action": "poc", "finding_id": id})
+	writeJSON(w, http.StatusOK, map[string]any{"id": ev.ID, "name": ev.Filename, "task_id": task})
+}
+
+// findingEngagement is the engagement (task id) a finding belongs to.
+func (a *API) findingEngagement(ctx context.Context, finding int64) (int64, error) {
+	q, ok := a.store.(dbQuerier)
+	if !ok {
+		return 0, fmt.Errorf("no database")
+	}
+	rows, err := q.QueryContext(ctx, `SELECT t.exploration_id FROM findings f JOIN tasks t ON t.id = f.task_id WHERE f.id = $1`, finding)
+	if err != nil {
+		return 0, err
+	}
+	var exp int64
+	if rows.Next() {
+		_ = rows.Scan(&exp)
+	}
+	rows.Close()
+	if exp == 0 {
+		return 0, nil
+	}
+	engs, err := a.store.ListEngagements(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, e := range engs {
+		if e.ExplorationID == exp {
+			return e.ID, nil
+		}
+	}
+	return 0, nil
 }
