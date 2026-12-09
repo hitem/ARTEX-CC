@@ -5,6 +5,7 @@ import { ConnectionBanner } from './components/ConnectionBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ShortcutsHelp } from './components/ShortcutsHelp'
 import { Sidebar } from './components/Sidebar'
+import { RequireEngagement } from './components/RequireEngagement'
 import { Header } from './components/layout/Header'
 import { Toaster } from './components/ui/sonner'
 import { usePreferences } from './stores/preferences'
@@ -109,16 +110,16 @@ function MainLayout() {
           <ErrorBoundary>
             <Suspense fallback={<PageLoader />}>
               <Routes>
-                <Route path="/" element={<Dashboard />} />
-                <Route path="/graph" element={<Graph />} />
-                <Route path="/findings" element={<Findings />} />
-                <Route path="/traffic" element={<Traffic />} />
-                <Route path="/activity" element={<Activity />} />
-                <Route path="/assets" element={<Assets />} />
-                <Route path="/coverage" element={<Coverage />} />
-                <Route path="/credentials" element={<Credentials />} />
-                <Route path="/report" element={<Report />} />
-                <Route path="/tasks" element={<Tasks />} />
+                <Route path="/" element={<RequireEngagement home><Dashboard /></RequireEngagement>} />
+                <Route path="/graph" element={<RequireEngagement><Graph /></RequireEngagement>} />
+                <Route path="/findings" element={<RequireEngagement><Findings /></RequireEngagement>} />
+                <Route path="/traffic" element={<RequireEngagement><Traffic /></RequireEngagement>} />
+                <Route path="/activity" element={<RequireEngagement><Activity /></RequireEngagement>} />
+                <Route path="/assets" element={<RequireEngagement><Assets /></RequireEngagement>} />
+                <Route path="/coverage" element={<RequireEngagement><Coverage /></RequireEngagement>} />
+                <Route path="/credentials" element={<RequireEngagement><Credentials /></RequireEngagement>} />
+                <Route path="/report" element={<RequireEngagement><Report /></RequireEngagement>} />
+                <Route path="/tasks" element={<RequireEngagement><Tasks /></RequireEngagement>} />
                 <Route path="/engagements" element={<Engagements />} />
                 <Route path="/chat" element={<Chat />} />
                 <Route path="/agents" element={<Agents />} />

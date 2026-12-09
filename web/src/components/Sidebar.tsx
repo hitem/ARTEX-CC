@@ -7,6 +7,7 @@ import { WheelchairC } from './WheelchairC'
 import { cn } from '../lib/utils'
 import { navGroups } from '../lib/nav'
 import { getEngagement } from '../lib/api'
+import { useSelectedTask } from '../lib/engagement'
 import { SOURCE_URL } from '../lib/source'
 import { useSSEStatus } from '../hooks/useSSEStatus'
 import { useUnreadFindings, clearUnread } from '../hooks/useUnreadFindings'
@@ -81,11 +82,14 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
     return () => clearInterval(id)
   }, [sseStatus.lastEvent])
 
-  const { data: engagement } = useQuery({
+  const chosenTask = useSelectedTask()
+  const { data: shownEngagement } = useQuery({
     queryKey: ['engagement'],
     queryFn: getEngagement,
     refetchInterval: 30_000,
   })
+  // Only an engagement chosen in the top bar is named (and counted) here.
+  const engagement = chosenTask === null ? undefined : shownEngagement
 
   const showLabels = mobileOpen ? 'inline' : (collapsed ? 'hidden' : 'hidden md:inline')
   const showBlock = mobileOpen ? 'block' : (collapsed ? 'hidden' : 'hidden md:block')
