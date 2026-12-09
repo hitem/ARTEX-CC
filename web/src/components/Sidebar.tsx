@@ -30,6 +30,19 @@ function hasHighSeverity(findingList: Record<string, unknown>[]): boolean {
   })
 }
 
+const NAV_CLOSED_KEY = 'artex-nav-closed'
+
+/** Which sections are closed: the remembered choice, else the section's default. */
+function readClosedGroups(): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  for (const g of navGroups) if (g.defaultClosed) out[g.label] = true
+  try {
+    const saved = JSON.parse(localStorage.getItem(NAV_CLOSED_KEY) ?? '{}') as Record<string, unknown>
+    for (const [k, v] of Object.entries(saved)) if (typeof v === 'boolean') out[k] = v
+  } catch {}
+  return out
+}
+
 interface SidebarProps {
   mobileOpen?: boolean
   onMobileClose?: () => void
@@ -41,7 +54,13 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const unread = useUnreadFindings()
   const location = useLocation()
   const [, tick] = useState(0)
-  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({})
+  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>(readClosedGroups)
+  const toggleGroup = (label: string, open: boolean) =>
+    setClosedGroups((prev) => {
+      const next = { ...prev, [label]: !open }
+      try { localStorage.setItem(NAV_CLOSED_KEY, JSON.stringify(next)) } catch {}
+      return next
+    })
 
   useEffect(() => {
     if (location.pathname === '/findings') clearUnread()
@@ -94,23 +113,34 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         </span>
       </div>
       <nav className={cn('flex-1 space-y-2 overflow-y-auto px-2 py-2', !collapsed && 'md:px-3')}>
-        {navGroups.map((group) => {
-          const open = !closedGroups[group.label]
+        {navGroups.map((group, gi) => {
+          // A section holding the page you are on is always open, so the page stays visible.
+          const here = group.items.some((i) => (i.to === '/' ? location.pathname === '/' : location.pathname.startsWith(i.to)))
+          const open = group.bare || here || !closedGroups[group.label]
           return (
             <Collapsible
               key={group.label}
               open={open}
-              onOpenChange={(v) => setClosedGroups((prev) => ({ ...prev, [group.label]: !v }))}
+              onOpenChange={(v) => toggleGroup(group.label, v)}
+              className={cn(gi > 0 && !group.bare && 'border-t border-border/60 pt-2')}
             >
+              {!group.bare && (
               <CollapsibleTrigger
+                title={group.engagement && engagement?.goal ? `The engagement chosen at the top: ${engagement.goal}` : undefined}
                 className={cn(
-                  'items-center justify-between w-full px-3 py-1 text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground',
+                  'items-center justify-between gap-2 w-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground',
                   mobileOpen ? 'flex' : (collapsed ? 'hidden' : 'hidden md:flex'),
                 )}
               >
-                {group.label}
-                <ChevronDown className={cn('h-3 w-3 transition-transform', !open && '-rotate-90')} />
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <span>{group.label}</span>
+                  {group.engagement && engagement?.goal && (
+                    <span className="truncate text-[10px] font-normal normal-case tracking-normal text-muted-foreground/80">{engagement.goal}</span>
+                  )}
+                </span>
+                <ChevronDown className={cn('h-3 w-3 shrink-0 transition-transform', !open && '-rotate-90', here && 'opacity-30')} />
               </CollapsibleTrigger>
+              )}
               <CollapsibleContent
                 forceMount
                 className={cn(
@@ -118,7 +148,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                   !mobileOpen && (collapsed ? 'data-[state=closed]:block' : 'data-[state=closed]:max-md:block'),
                 )}
               >
-                {group.items.map(({ to, icon: Icon, label, badgeKey }) => {
+                {group.items.map(({ to, icon: Icon, label, badgeKey, hint }) => {
                   const badge = badgeKey ? badges[badgeKey] : undefined
                   const isActive = location.pathname === to
                   const showUnreadDot = to === '/findings' && unread > 0 && !isActive
@@ -127,6 +157,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                       key={to}
                       to={to}
                       end={to === '/'}
+                      title={hint ?? label}
                       onClick={() => { if (mobileOpen && onMobileClose) onMobileClose() }}
                       className={({ isActive: active }) =>
                         cn(
