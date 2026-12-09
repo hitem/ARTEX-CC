@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
 	"net/http"
 	"path/filepath"
 	"sync"
@@ -17,6 +18,7 @@ type API struct {
 	explorationID int64
 
 	files     *FileStore
+	evidence  *evidence.Store // fork: PoCs tab (pocs.go)
 	workspace string
 	claudeBin string
 	hub       *Hub

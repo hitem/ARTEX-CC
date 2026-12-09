@@ -195,6 +195,9 @@ export interface TrafficDetail {
   id: string
   request: string
   response: string
+  /** Fork: the recorded method and full URL (for copy as curl). */
+  method?: string
+  url?: string
 }
 
 export interface CoverageEntry {

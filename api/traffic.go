@@ -74,9 +74,14 @@ func (a *API) handleTrafficDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "exchange not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"id":       id,
 		"request":  req,
 		"response": resp,
-	})
+	}
+	// Fork: the recorded method and full URL, for "copy as curl" (the raw text has no scheme).
+	if m, u, err := a.traffic.Line(id); err == nil {
+		out["method"], out["url"] = m, u
+	}
+	writeJSON(w, http.StatusOK, out)
 }

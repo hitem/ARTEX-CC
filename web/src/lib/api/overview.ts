@@ -21,6 +21,8 @@ export interface OverviewEngagement {
   runs: number
   findings?: number
   severity?: Record<string, number> | null
+  pocs?: number
+  pocs_unsaved?: number
   last?: string
 }
 
@@ -104,6 +106,41 @@ export function getOverview() {
 
 export function getRunDetail(run: string) {
   return request<RunDetail>(`/api/overview/run?run=${encodeURIComponent(run)}`)
+}
+
+/** One PoC (api/pocs.go): saved = evidence linked to a finding; written = a PoC-like file an agent wrote. */
+export interface PoCItem {
+  source: 'saved' | 'written'
+  task_id: number
+  engagement: string
+  id?: string
+  finding_id?: number
+  finding_name?: string
+  severity?: string
+  kind?: string
+  name: string
+  size?: number
+  when: string
+  worker?: string
+  saved?: boolean
+}
+
+export function getPoCs(task?: number | null) {
+  return request<{ items: PoCItem[] | null }>(task ? `/api/pocs?task=${task}` : '/api/pocs')
+}
+
+export interface PoCContent {
+  id: string
+  name: string
+  kind: string
+  size: number
+  truncated: boolean
+  binary?: boolean
+  text?: string
+}
+
+export function getPoCContent(id: string) {
+  return request<PoCContent>(`/api/pocs/content?id=${encodeURIComponent(id)}`)
 }
 
 export interface TaskFinding {

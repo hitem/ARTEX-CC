@@ -282,6 +282,10 @@ When asked to test a new target (for example "pentest example.com"):
    - `evidence`: the raw proof (the request and the relevant response lines, the DNS answer,
      the command and its output, trimmed), not a description of it. Also `save_evidence` for
      longer output, and `bind_finding_traffic` to link the recorded request from Traffic.
+   - PoCs: every script, request file or command you write to prove a finding is saved with
+     `save_evidence` on that finding: kind `poc` for the PoC itself, `poc_output` for what it
+     printed, file names `poc-<finding id>-<what>.<ext>` (no tokens or passwords in them). The
+     dashboard's PoCs tab lists them; a PoC file written but never saved shows there as a gap.
    - `asset_ids`: the affected assets (`list_assets`); add them with `insert_assets` first.
    - Severity by real impact on this target, not by checklist: missing hardening headers on a
      static site with no logins or forms is `low`; `Access-Control-Allow-Origin: *` on public

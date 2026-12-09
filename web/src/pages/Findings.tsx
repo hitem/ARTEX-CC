@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Copy, ExternalLink, GitBranch, Search, Shield, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Copy, GitBranch, Search, Shield, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ExportDropdown } from '../components/ExportDropdown'
@@ -22,6 +22,7 @@ import { timeAgo } from '../lib/format'
 import { cn } from '../lib/utils'
 import { BulkResolveBar, FindingResolutionPanel, FindingStatusMenu } from '../components/findings'
 import { BulkRetestButton, FindingWork } from '../components/findings/FindingWork'
+import { TrafficEvidence } from '../components/findings/TrafficEvidence'
 import { matchesStatusFilter, STATUS_FILTER_OPTIONS } from '../lib/findingStatus'
 
 const SEVERITY_ORDER: Record<Severity, number> = {
@@ -808,31 +809,7 @@ function DetailPanel({
         )}
 
         {detail.traffic_bindings && detail.traffic_bindings.length > 0 && (
-          <div>
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Traffic evidence ({detail.traffic_bindings.length})
-            </h3>
-            <div className="flex flex-col gap-2">
-              {detail.traffic_bindings.map(tb => (
-                <Link
-                  key={tb.id}
-                  to={`/traffic?selected=${tb.snapshot_id}`}
-                  className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-sm transition-colors hover:border-slate-300 dark:hover:border-slate-600"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <span className="font-mono text-foreground">{tb.snapshot_id}</span>
-                    {tb.role && (
-                      <Badge variant="default" className="ml-2">
-                        {tb.role}
-                      </Badge>
-                    )}
-                    {tb.note && <p className="mt-0.5 truncate text-xs text-muted-foreground">{tb.note}</p>}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
+          <TrafficEvidence bindings={detail.traffic_bindings} title={`#${detail.id} ${detail.name || detail.vulnclass}`} />
         )}
 
         <div className="mt-2 border-t border-border pt-3 text-center text-xs text-muted-foreground">

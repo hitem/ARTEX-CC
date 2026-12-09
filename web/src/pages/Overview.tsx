@@ -5,11 +5,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Box, ChevronLeft, ChevronRight, FileText, Globe, LayoutDashboard, Layers, PackagePlus, PenLine, Terminal, Wrench } from 'lucide-react'
+import { Box, ChevronLeft, ChevronRight, FileText, FlaskConical, Globe, LayoutDashboard, Layers, PackagePlus, PenLine, Terminal, Wrench } from 'lucide-react'
 import { Badge } from '../components/ui/badge'
 import { DetailPanel, duration, mergeTools, n, NumCell, RunPanel, sameDetail, Stat, ToolList, when, type Detail } from '../components/ActivityDetail'
 import { EngagementActivity, type ActivityTab } from '../components/EngagementActivity'
 import { LaunchPanel } from '../components/LaunchPanel'
+import { PoCList } from '../components/PoCList'
 import { RerunButton } from '../components/RerunButton'
 import { SeverityCounts } from '../components/SeverityCounts'
 import { listLaunches, type LaunchRequest } from '../lib/api/launch'
@@ -31,7 +32,11 @@ export default function Overview() {
   const selRef = useRef<HTMLDivElement>(null)
   const [runId, setRunId] = useState<string | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
-  const show = (d: Detail) => setDetail(cur => (sameDetail(cur, d) ? null : d))
+  const [pocsOpen, setPocsOpen] = useState(false)
+  const show = (d: Detail) => {
+    setPocsOpen(false)
+    setDetail(cur => (sameDetail(cur, d) ? null : d))
+  }
 
   const engagements = useMemo(() => q.data?.engagements ?? [], [q.data])
   const runs = useMemo(() => q.data?.runs ?? [], [q.data])
@@ -40,6 +45,8 @@ export default function Overview() {
   const shownRuns = eng === null ? runs : runs.filter(r => r.task_id === eng)
   const tools = mergeTools(shown)
   const sum = (k: string) => shown.reduce((s, e) => s + (e.activity?.[k] ?? 0), 0)
+  const pocs = shown.reduce((s, e) => s + (e.pocs ?? 0), 0)
+  const pocsUnsaved = shown.reduce((s, e) => s + (e.pocs_unsaved ?? 0), 0)
   const requests = eng === null ? q.data?.totals.requests ?? 0 : shown.reduce((s, e) => s + e.requests, 0)
   const selectedRun = shownRuns.find(r => r.run === runId)
 
@@ -61,6 +68,7 @@ export default function Overview() {
     setEngTab(tab)
     setRunId(null)
     setDetail(null)
+    setPocsOpen(false)
   }
   useEffect(() => {
     if (eng !== null) selRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
@@ -91,7 +99,7 @@ export default function Overview() {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-8">
         <Stat icon={Layers} title="Engagements" value={n(shown.length)} />
         <Stat icon={Box} title="Runs" value={n(shownRuns.length)} hint={`${shownRuns.filter(r => !r.stopped).length} running`} />
         <Stat icon={Globe} title="Requests" value={n(requests)} hint={eng === null && q.data?.untagged_requests ? `${n(q.data.untagged_requests)} from before tagging` : undefined}
@@ -104,7 +112,27 @@ export default function Overview() {
           onClick={() => show({ kind: 'file_write', task: eng })} active={detail?.kind === 'file_write' && !detail.tool} />
         <Stat icon={PackagePlus} title="Installs" value={n(sum('install'))}
           onClick={() => show({ kind: 'install', task: eng })} active={detail?.kind === 'install' && !detail.tool} />
+        <Stat icon={FlaskConical} title="PoCs" value={n(pocs)} hint={pocsUnsaved ? `${n(pocsUnsaved)} not saved to a finding` : 'saved to findings'}
+          onClick={() => {
+            setDetail(null)
+            setPocsOpen(o => !o)
+          }} active={pocsOpen} />
       </div>
+
+      {pocsOpen && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle>
+              PoCs
+              <span className="ml-2 text-sm font-normal text-muted-foreground">{eng === null ? 'all engagements' : `#${eng} ${names.get(eng) ?? ''}`}</span>
+            </CardTitle>
+            <button className="rounded border px-3 py-1 text-sm hover:bg-muted" onClick={() => setPocsOpen(false)}>Close</button>
+          </CardHeader>
+          <CardContent>
+            <PoCList taskId={eng} />
+          </CardContent>
+        </Card>
+      )}
 
       {detail && (
         <DetailPanel
@@ -120,7 +148,7 @@ export default function Overview() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Engagement</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Findings</TableHead>
+                <TableHead>Engagement</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Findings</TableHead><TableHead className="text-right">PoCs</TableHead>
                 <TableHead className="text-right">Requests</TableHead><TableHead className="text-right">Errors</TableHead>
                 <TableHead className="text-right">Commands</TableHead><TableHead className="text-right">Reads</TableHead>
                 <TableHead className="text-right">Writes</TableHead><TableHead className="text-right">Installs</TableHead>
@@ -171,6 +199,7 @@ export default function Overview() {
                       <SeverityCounts counts={e.severity} />
                     )}
                   </TableCell>
+                  <NumCell value={(e.pocs ?? 0) + (e.pocs_unsaved ?? 0)} onClick={() => select(e.task_id, 'pocs')} />
                   <NumCell value={e.requests} onClick={() => select(e.task_id, 'requests')} />
                   <TableCell className="text-right tabular-nums">{n(e.errors)}</TableCell>
                   <NumCell value={e.activity?.command} onClick={() => select(e.task_id, 'command')} />

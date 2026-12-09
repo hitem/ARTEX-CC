@@ -18,6 +18,7 @@ import (
 
 var validKinds = map[string]bool{
 	"screenshot":       true,
+	"poc":              true, // fork: the PoC script or request itself
 	"poc_output":       true,
 	"request_response": true,
 	"config_file":      true,

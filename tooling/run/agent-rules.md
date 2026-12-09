@@ -63,7 +63,9 @@ Engagement (artex task id): {{TASK}}. The artex MCP server (`artex` tools) is yo
   If the harmless explanation stands, it is a fact, not a finding.
 - Every confirmed issue: `report_finding` (name, vulnclass, summary with where/impact/fix, raw
   evidence, asset_ids, severity by shown impact), `save_evidence` for longer output,
-  `bind_finding_traffic` for the recorded request. Coverage with `record_coverage`, including
+  `bind_finding_traffic` for the recorded request. A PoC you write (script, request file,
+  command) goes onto its finding with `save_evidence`: kind `poc` for the PoC, `poc_output` for
+  what it printed, named `poc-<finding id>-<what>.<ext>`. Coverage with `record_coverage`, including
   what you could not test and what would unblock it.
 - Needs explicit written authorization in the engagement first: AD/internal networks, AV/EDR
   evasion, C2/exfiltration, persistence, lateral movement, credential attacks, wireless/IoT

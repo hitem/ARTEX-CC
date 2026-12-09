@@ -1,18 +1,19 @@
-// One engagement's activity (fork addition), as folder tabs: network, commands, files read and
+// One engagement's activity (fork addition), as folder tabs: findings, PoCs, network, commands, files read and
 // written, installs, artex tool calls, runs and tools. Each tab shows its count and the full
 // list. On the engagement's dashboard (under the gauges) and under its row in the Overview.
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Box, Bug, Cpu, FileText, Globe, PackagePlus, PenLine, Shield, Terminal, Wrench, X } from 'lucide-react'
+import { Box, Bug, Cpu, FileText, FlaskConical, Globe, PackagePlus, PenLine, Shield, Terminal, Wrench, X } from 'lucide-react'
 import { Badge, severityVariant } from './ui/badge'
 import { SeverityCounts } from './SeverityCounts'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
+import { PoCList } from './PoCList'
 import { DetailList, duration, n, PANE_HEAD, PANE_LIST, RunPanel, ToolList, when } from './ActivityDetail'
 import { getOverview, getTaskFindings, type DetailKind } from '../lib/api/overview'
 import { cn } from '../lib/utils'
 
-export type ActivityTab = DetailKind | 'findings' | 'runs' | 'tools'
+export type ActivityTab = DetailKind | 'findings' | 'pocs' | 'runs' | 'tools'
 type Tab = ActivityTab
 
 export function EngagementActivity({ taskId, compact = false, initialTab = 'findings' }: { taskId: number; compact?: boolean; initialTab?: ActivityTab }) {
@@ -39,6 +40,7 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
 
   const tabs: { id: Tab; label: string; icon: typeof Globe; count: number; hint?: string }[] = [
     { id: 'findings', label: 'Findings', icon: Bug, count: e.findings ?? 0 },
+    { id: 'pocs', label: 'PoCs', icon: FlaskConical, count: e.pocs ?? 0, hint: e.pocs_unsaved ? `${n(e.pocs_unsaved)} PoC files written but not saved to a finding` : undefined },
     { id: 'requests', label: 'Network', icon: Globe, count: e.requests, hint: `${n(e.hosts)} hosts, ${n(e.errors)} errors` },
     { id: 'command', label: 'Commands', icon: Terminal, count: act.command ?? 0 },
     { id: 'file_read', label: 'Files read', icon: FileText, count: act.file_read ?? 0 },
@@ -94,6 +96,8 @@ export function EngagementActivity({ taskId, compact = false, initialTab = 'find
         )}
         {tab === 'findings' ? (
           <FindingsList taskId={taskId} />
+        ) : tab === 'pocs' ? (
+          <PoCList taskId={taskId} inPane />
         ) : tab === 'runs' ? (
           runs.length === 0 ? (
             <div className="text-sm text-muted-foreground">No runs for this engagement yet.</div>

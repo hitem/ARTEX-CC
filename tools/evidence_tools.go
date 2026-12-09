@@ -31,7 +31,7 @@ func makeSaveEvidence(es *evidence.Store, store Store, taskID int64) Tool {
 			"linked to a finding. Content is base64-encoded.",
 		Schema: obj(map[string]any{
 			"finding_id":     intp("finding to attach this evidence to"),
-			"kind":           enm([]string{"screenshot", "poc_output", "request_response", "config_file", "log_extract", "other"}, "type of evidence"),
+			"kind":           enm([]string{"screenshot", "poc", "poc_output", "request_response", "config_file", "log_extract", "other"}, "type of evidence (poc = the PoC script or request itself, poc_output = what it printed)"),
 			"filename":       str("original filename for the artifact"),
 			"content_base64": str("base64-encoded file content"),
 		}, "finding_id", "kind", "filename", "content_base64"),

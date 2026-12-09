@@ -2808,9 +2808,10 @@
       "type": "integer"
      },
      "kind": {
-      "description": "type of evidence",
+      "description": "type of evidence (poc = the PoC script or request itself, poc_output = what it printed)",
       "enum": [
        "screenshot",
+       "poc",
        "poc_output",
        "request_response",
        "config_file",

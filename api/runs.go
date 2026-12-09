@@ -77,6 +77,8 @@ func (a *API) registerRunRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/overview", a.handleOverview)
 	mux.HandleFunc("GET /api/overview/run", a.handleOverviewRun)
 	mux.HandleFunc("GET /api/overview/items", a.handleOverviewItems)
+	mux.HandleFunc("GET /api/pocs", a.handlePoCs) // pocs.go
+	mux.HandleFunc("GET /api/pocs/content", a.handlePoCContent)
 }
 
 func (a *API) loadRunsLocked() {
@@ -371,18 +373,20 @@ type activityOverviewer interface {
 
 // OverviewEngagement is one engagement's share of the activity and traffic.
 type OverviewEngagement struct {
-	TaskID   int64          `json:"task_id"`
-	Name     string         `json:"name"`
-	Status   string         `json:"status"`
-	Requests int            `json:"requests"`
-	Hosts    int            `json:"hosts"`
-	Errors   int            `json:"errors"`
-	Activity map[string]int `json:"activity"` // kind -> count
-	Tools    []ToolCount    `json:"tools"`
-	Runs     int            `json:"runs"`
-	Findings int            `json:"findings"`
-	Severity map[string]int `json:"severity,omitempty"` // open findings by severity
-	Last     string         `json:"last,omitempty"`
+	TaskID    int64          `json:"task_id"`
+	Name      string         `json:"name"`
+	Status    string         `json:"status"`
+	Requests  int            `json:"requests"`
+	Hosts     int            `json:"hosts"`
+	Errors    int            `json:"errors"`
+	Activity  map[string]int `json:"activity"` // kind -> count
+	Tools     []ToolCount    `json:"tools"`
+	Runs      int            `json:"runs"`
+	Findings  int            `json:"findings"`
+	Severity  map[string]int `json:"severity,omitempty"` // open findings by severity
+	PoCs      int            `json:"pocs"`               // saved PoCs (pocs.go)
+	PoCsLoose int            `json:"pocs_unsaved"`       // PoC files written but never saved to a finding
+	Last      string         `json:"last,omitempty"`
 }
 
 type ToolCount struct {
@@ -478,6 +482,13 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 		out.Runs = append(out.Runs, overviewRun{RunInfo: ri, Requests: rt.Requests, Hosts: rt.Hosts, Errors: rt.Errors})
 		if oe := byTask[ri.TaskID]; oe != nil {
 			oe.Runs++
+		}
+	}
+	for id, c := range a.pocCounts(ctx) {
+		if oe := byTask[id]; oe != nil {
+			oe.PoCs, oe.PoCsLoose = c[0], c[1]
+			out.Totals["pocs"] += c[0]
+			out.Totals["pocs_unsaved"] += c[1]
 		}
 	}
 	out.Totals["runs"] = len(out.Runs)

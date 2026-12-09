@@ -710,6 +710,7 @@ func cmdServe(args []string) {
 			}
 			return srv.SwitchEngagement(ctx, id)
 		}))
+		apiOpts = append(apiOpts, api.WithEvidence(evStore)) // fork: PoCs tab
 		restAPI = api.New(s, t, engCfg.TaskID, engCfg.ExplorationID, apiOpts...)
 		// Fork: every recorded request carries its engagement and run (traffic/tags.go).
 		if t != nil {

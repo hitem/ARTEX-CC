@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { TableSkeleton } from '../components/skeletons/TableSkeleton'
 import { type TrafficFilters, useTraffic, useTrafficDetail } from '../hooks/useTraffic'
 import { toast } from 'sonner'
+import { toCurl } from '../lib/curl'
 import { exportTrafficCSV } from '../lib/export'
 import type { TrafficExchange } from '../lib/types'
 import { cn, formatBytes, relativeTime } from '../lib/utils'
@@ -441,7 +442,7 @@ export default function Traffic() {
                 </div>
               ) : (
                 <>
-                  <HttpPanel label="Request" content={detail.request} showCurl />
+                  <HttpPanel label="Request" content={detail.request} url={detail.url} showCurl />
                   <div className="w-px bg-muted" />
                   <HttpPanel label="Response" content={detail.response} />
                 </>
@@ -478,7 +479,7 @@ function shortContentType(ct: string): string {
   return base.replace('application/', '').replace('text/', '')
 }
 
-function HttpPanel({ label, content, showCurl }: { label: string; content: string; showCurl?: boolean }) {
+function HttpPanel({ label, content, url, showCurl }: { label: string; content: string; url?: string; showCurl?: boolean }) {
   const [copied, setCopied] = useState(false)
   const [copiedCurl, setCopiedCurl] = useState(false)
   const formatted = useMemo(() => formatHttp(content), [content])
@@ -492,14 +493,14 @@ function HttpPanel({ label, content, showCurl }: { label: string; content: strin
   }, [content])
 
   const copyCurl = useCallback(() => {
-    const cmd = buildCurl(content)
+    const cmd = toCurl(content, url)
     if (!cmd) return
     navigator.clipboard.writeText(cmd).then(() => {
       setCopiedCurl(true)
       setTimeout(() => setCopiedCurl(false), 1500)
       toast.success('Copied curl command')
     })
-  }, [content])
+  }, [content, url])
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -650,30 +651,6 @@ function highlightJsonValue(value: string): React.ReactNode {
   if (trimmed === 'null') return <><span className="text-rose-400">{trimmed}</span><span className="text-muted-foreground">{trailing}</span></>
   if (/^-?\d/.test(trimmed)) return <><span className="text-blue-400">{trimmed}</span><span className="text-muted-foreground">{trailing}</span></>
   return <span className="text-muted-foreground">{value}</span>
-}
-
-function buildCurl(request: string): string {
-  const lines = request.split(/\r?\n/)
-  if (lines.length === 0) return ''
-  const [method, path] = lines[0].split(' ')
-  if (!method || !path) return ''
-  const hostLine = lines.find(l => l.toLowerCase().startsWith('host:'))
-  const host = hostLine?.split(':').slice(1).join(':').trim() ?? ''
-  const scheme = /(?:^|:)443$/.test(host) ? 'https' : 'http'
-  const url = `${scheme}://${host}${path}`
-
-  const esc = (s: string) => s.replace(/'/g, "'\\''")
-
-  const headers = lines.slice(1).filter(l => l.includes(':') && !l.toLowerCase().startsWith('host:'))
-  const headerFlags = headers.map(h => `-H '${esc(h)}'`).join(' ')
-
-  const bodyStart = request.indexOf('\r\n\r\n')
-  const body = bodyStart >= 0 ? request.slice(bodyStart + 4).trim() : ''
-
-  let cmd = `curl -X ${method} '${esc(url)}'`
-  if (headerFlags) cmd += ` ${headerFlags}`
-  if (body) cmd += ` -d '${esc(body)}'`
-  return cmd
 }
 
 function escapeRegex(s: string): string {
