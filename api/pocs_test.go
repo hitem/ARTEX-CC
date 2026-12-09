@@ -105,3 +105,25 @@ func TestSavePoCValidation(t *testing.T) {
 		t.Errorf("saved %d files", len(evs))
 	}
 }
+
+func TestPoCSniff(t *testing.T) {
+	es := evidence.NewStore(t.TempDir())
+	a := New(&pocStore{}, nil, 4, 40, WithDataDir(t.TempDir()), WithEvidence(es))
+	ctx := context.Background()
+	save := func(name, text string) string {
+		ev, err := es.Save(ctx, 4, 7, "poc_output", name, bytes.NewBufferString(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ev.ID
+	}
+	if !a.sniff(ctx, save("poc_x.txt", "$ curl -sk https://example.com/debug.log\n# exit_code: 0\nHTTP 200\n")).transcript {
+		t.Error("a command transcript was not recognised")
+	}
+	if a.sniff(ctx, save("retest_output.txt", "== example.com\n  http://example.com/ -> 301\n")).transcript {
+		t.Error("plain output taken for a transcript")
+	}
+	if !a.sniff(ctx, save("poc.md", "**PoC**\n\n```bash\ncurl https://example.com\n```\n")).code {
+		t.Error("a write-up with a code block was not recognised")
+	}
+}

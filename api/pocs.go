@@ -2,8 +2,8 @@ package api
 
 // Fork addition: PoCs per finding (the PoCs tab on the Overview and on each engagement's dashboard).
 //
-// A PoC is something you can run or copy to reproduce the finding: a write-up with the commands
-// in code blocks (an agent's "poc" answer in the finding's thread, or a saved .md that holds
+// A PoC is something you can run or copy to reproduce the finding: a command transcript
+// ("$ curl ..." followed by what it printed), a write-up with the commands in code blocks (an agent's "poc" answer in the finding's thread, or a saved .md that holds
 // code), a script, a curl or HTTP request file, a nuclei template. What it printed is its output,
 // and a write-up without any code is notes; both are shown with the finding but never count as
 // its PoC. A finding with recorded requests bound
@@ -218,13 +218,18 @@ func (a *API) pocList(ctx context.Context, task int64) (pocReport, error) {
 					f.PoCs = append(f.PoCs, file)
 				case "notes":
 					// A saved write-up that holds code is a PoC; one without code stays notes.
-					if a.hasCode(ctx, ev.ID) {
+					if a.sniff(ctx, ev.ID).code {
 						f.PoCs = append(f.PoCs, file)
 					} else {
 						f.Notes = append(f.Notes, file)
 					}
 				default:
-					f.Outputs = append(f.Outputs, file)
+					// A command transcript ("$ curl ..." and what it printed) can be rerun: a PoC.
+					if a.sniff(ctx, ev.ID).transcript {
+						f.PoCs = append(f.PoCs, file)
+					} else {
+						f.Outputs = append(f.Outputs, file)
+					}
 				}
 			}
 		}
@@ -272,15 +277,21 @@ func (a *API) pocList(ctx context.Context, task int64) (pocReport, error) {
 	return out, nil
 }
 
-// hasCode reports whether a saved write-up contains a fenced code block.
-func (a *API) hasCode(ctx context.Context, id string) bool {
+// transcriptRE: a line that is a command someone can run again ("$ cmd", or a curl/wget/http line).
+var transcriptRE = regexp.MustCompile(`(?m)^(\$ \S|(curl|wget|http|https) \S)`)
+
+type sniffed struct{ code, transcript bool }
+
+// sniff reads the start of a saved file: a fenced code block (a write-up with commands), or a
+// command transcript.
+func (a *API) sniff(ctx context.Context, id string) sniffed {
 	rc, err := a.evidence.Read(ctx, id)
 	if err != nil {
-		return false
+		return sniffed{}
 	}
 	defer rc.Close()
 	b, _ := io.ReadAll(io.LimitReader(rc, maxWriteup))
-	return bytes.Contains(b, []byte("```"))
+	return sniffed{code: bytes.Contains(b, []byte("```")), transcript: transcriptRE.Match(b)}
 }
 
 // pocCounts returns per engagement: findings with a runnable PoC, and findings without one.

@@ -256,6 +256,8 @@ function FileBody({ name, text, view, truncated, extra }: { name: string; text: 
       </div>
       {view === 'markdown' ? (
         <div className="max-h-[32rem] overflow-auto rounded border bg-background p-3 text-sm"><MarkdownBody text={text} /></div>
+      ) : view === 'code' && /^\$ \S/m.test(text) && !/\.(sh|bash|py|js|ts|rb|go|ps1|php|ya?ml|http)$/i.test(name) ? (
+        <Transcript text={text} />
       ) : view === 'code' ? (
         <CodePreview name={name} text={text} />
       ) : (
@@ -283,6 +285,30 @@ function CodePreview({ name, text }: { name: string; text: string }) {
           <button type="button" className="underline-offset-2 hover:underline" onClick={() => download(name, text)}>Download the file</button>
         </div>
       )}
+    </div>
+  )
+}
+
+/** A command transcript: each "$ command" as code, followed by what it printed. */
+function Transcript({ text }: { text: string }) {
+  const parts: { cmd: string; out: string[] }[] = []
+  for (const line of text.split('\n')) {
+    if (line.startsWith('$ ')) parts.push({ cmd: line.slice(2), out: [] })
+    else if (parts.length) parts[parts.length - 1].out.push(line)
+    else parts.push({ cmd: '', out: [line] })
+  }
+  return (
+    <div className="max-h-[32rem] space-y-2 overflow-auto">
+      {parts.map((p, i) => (
+        <div key={i} className="space-y-1">
+          {p.cmd && <CodeBlock code={p.cmd} language="bash" />}
+          {p.out.join('\n').trim() && (
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded border bg-background p-2 font-mono text-xs text-muted-foreground">
+              {p.out.join('\n').trim()}
+            </pre>
+          )}
+        </div>
+      ))}
     </div>
   )
 }
