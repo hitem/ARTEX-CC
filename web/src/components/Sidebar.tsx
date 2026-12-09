@@ -165,7 +165,10 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                       : 'data-[state=closed]:hidden max-md:data-[state=closed]:block',
                 )}
               >
-                {group.items.map(({ to, icon: Icon, label, badgeKey, hint }) => {
+                {chosenTask === null && group.items.every((i) => i.scoped) && (
+                  <div className={cn('px-3 py-1 text-xs text-muted-foreground', showBlock)}>Open an engagement at the top to see these.</div>
+                )}
+                {group.items.filter((i) => !i.scoped || chosenTask !== null).map(({ to, icon: Icon, label, badgeKey, hint }) => {
                   const badge = badgeKey ? badges[badgeKey] : undefined
                   const isActive = location.pathname === to
                   const showUnreadDot = to === '/findings' && unread > 0 && !isActive

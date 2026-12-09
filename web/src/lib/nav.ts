@@ -36,6 +36,8 @@ export interface NavItem {
   badgeKey?: 'findings' | 'assets'
   /** Shown on hover: what the page is for. */
   hint?: string
+  /** About one engagement: hidden until one is chosen in the top bar. */
+  scoped?: boolean
 }
 
 export interface NavGroup {
@@ -59,27 +61,27 @@ export const navGroups: NavGroup[] = [
     label: 'Engagement',
     engagement: true,
     items: [
-      { to: '/', icon: LayoutDashboard, label: 'Dashboard', hint: 'The chosen engagement at a glance' },
-      { to: '/findings', icon: Shield, label: 'Findings', badgeKey: 'findings', hint: 'Findings, their PoCs, retests and thread' },
-      { to: '/coverage', icon: Target, label: 'Coverage', hint: 'What was tested, what is still open and why' },
-      { to: '/report', icon: FileText, label: 'Report' },
+      { scoped: true, to: '/', icon: LayoutDashboard, label: 'Dashboard', hint: 'The chosen engagement at a glance' },
+      { scoped: true, to: '/findings', icon: Shield, label: 'Findings', badgeKey: 'findings', hint: 'Findings, their PoCs, retests and thread' },
+      { scoped: true, to: '/coverage', icon: Target, label: 'Coverage', hint: 'What was tested, what is still open and why' },
+      { scoped: true, to: '/report', icon: FileText, label: 'Report' },
     ],
   },
   {
     label: 'Evidence',
     items: [
-      { to: '/assets', icon: Server, label: 'Assets', badgeKey: 'assets', hint: 'Hosts, services and technologies found' },
-      { to: '/traffic', icon: Globe, label: 'Traffic', hint: 'Every recorded request; copy as curl' },
-      { to: '/graph', icon: GitBranch, label: 'Graph', hint: 'Goals, intents, facts and findings as a graph' },
-      { to: '/activity', icon: Clock, label: 'Activity', hint: 'What the agents did, in order' },
+      { scoped: true, to: '/assets', icon: Server, label: 'Assets', badgeKey: 'assets', hint: 'Hosts, services and technologies found' },
+      { scoped: true, to: '/traffic', icon: Globe, label: 'Traffic', hint: 'Every recorded request; copy as curl' },
+      { scoped: true, to: '/graph', icon: GitBranch, label: 'Graph', hint: 'Goals, intents, facts and findings as a graph' },
+      { scoped: true, to: '/activity', icon: Clock, label: 'Activity', hint: 'What the agents did, in order' },
     ],
   },
   {
     label: 'Setup',
     items: [
       { to: '/engagements', icon: Layers, label: 'Engagements', hint: 'Create, choose and manage engagements' },
-      { to: '/tasks', icon: ClipboardList, label: 'Goals & hints', hint: 'The engagement’s goals and the hints given to agents' },
-      { to: '/credentials', icon: KeyRound, label: 'Credentials', hint: 'Test accounts and tokens the agents may use' },
+      { scoped: true, to: '/tasks', icon: ClipboardList, label: 'Goals & hints', hint: 'The engagement’s goals and the hints given to agents' },
+      { scoped: true, to: '/credentials', icon: KeyRound, label: 'Credentials', hint: 'Test accounts and tokens the agents may use' },
     ],
   },
   {

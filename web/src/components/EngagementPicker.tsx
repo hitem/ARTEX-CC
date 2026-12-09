@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu'
-import { setSelectedTask, useCurrentEngagement, useSelectedTask, withTask } from '../lib/engagement'
+import { CLOSE_ENGAGEMENT, setSelectedTask, useCurrentEngagement, useSelectedTask, withTask } from '../lib/engagement'
 import { truncate } from '../lib/format'
 
 export function EngagementPicker() {
@@ -25,8 +25,7 @@ export function EngagementPicker() {
   }
 
   function clear() {
-    setSelectedTask(null)
-    navigate(withTask('/overview', location.search, null))
+    navigate(withTask(CLOSE_ENGAGEMENT.pathname, location.search, null), { state: CLOSE_ENGAGEMENT.state })
   }
 
 

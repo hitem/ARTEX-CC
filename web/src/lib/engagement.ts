@@ -117,6 +117,9 @@ export function useCurrentEngagement() {
   return { current, engagements: items, query: list }
 }
 
+/** Where the x in the top bar goes: the Overview, with the engagement closed (useEngagementSync). */
+export const CLOSE_ENGAGEMENT = { pathname: '/overview', state: { closeEngagement: true } } as const
+
 /** Builds a URL for path with ?task set, keeping other query params. */
 export function withTask(path: string, search: string, task: number | null): string {
   const params = new URLSearchParams(search)
@@ -138,16 +141,28 @@ export function useEngagementSync(): void {
   const task = useSelectedTask()
   const { engagements, query } = useCurrentEngagement()
 
+  // The URL chooses the engagement only when the URL itself changed (a link, a bookmark, back);
+  // when the choice changed (picked, or closed with the x) the URL follows it. Without this, closing
+  // an engagement was undone at once by the ?task still in the address.
+  const lastSearch = useRef<string | null>(null)
   useEffect(() => {
-    const fromUrl = parseTaskId(new URLSearchParams(location.search).get('task'))
-    if (fromUrl !== null) {
-      if (fromUrl !== getSelectedTask()) setSelectedTask(fromUrl)
+    const searchChanged = lastSearch.current !== location.search
+    lastSearch.current = location.search
+    // Closing the engagement (closeEngagement): navigation and clearing in one step.
+    if ((location.state as { closeEngagement?: boolean } | null)?.closeEngagement) {
+      if (task !== null) setSelectedTask(null)
       return
     }
-    if (task !== null) {
+    const fromUrl = parseTaskId(new URLSearchParams(location.search).get('task'))
+    if (fromUrl !== null && fromUrl !== getSelectedTask()) {
+      if (searchChanged) setSelectedTask(fromUrl)
+      else navigate(withTask(location.pathname, location.search, task) + location.hash, { replace: true })
+      return
+    }
+    if (fromUrl === null && task !== null) {
       navigate(withTask(location.pathname, location.search, task) + location.hash, { replace: true })
     }
-  }, [location.pathname, location.search, location.hash, task, navigate])
+  }, [location.pathname, location.search, location.hash, location.state, task, navigate])
 
   // A remembered engagement that no longer exists falls back to the default.
   useEffect(() => {

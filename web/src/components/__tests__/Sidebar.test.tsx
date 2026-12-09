@@ -8,6 +8,7 @@ vi.mock('../../lib/api', () => ({
 }))
 
 import { Sidebar } from '../Sidebar'
+import { setSelectedTask } from '../../lib/engagement'
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -32,10 +33,12 @@ const visible = (name: string) => {
 describe('Sidebar', () => {
   beforeEach(() => {
     localStorage.clear()
+    setSelectedTask(null)
     window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   })
 
   it('closes and opens the section of the current page with its arrow', () => {
+    setSelectedTask(2)
     renderAt('/findings')
     expect(visible('Findings')).toBe(true)
     const trigger = screen.getByRole('button', { name: /^Engagement/ })
@@ -58,6 +61,14 @@ describe('Sidebar', () => {
   it('opens a closed section when you go to one of its pages', () => {
     renderAt('/chat')
     expect(visible('Chat')).toBe(true)
+  })
+
+  it('hides engagement pages until an engagement is chosen', () => {
+    setSelectedTask(null)
+    renderAt('/overview')
+    expect(screen.queryByRole('link', { name: /^Findings$/ })).toBeNull()
+    expect(screen.getAllByText('Open an engagement at the top to see these.').length).toBe(2)
+    expect(screen.getByRole('link', { name: /^Engagements$/ })).toBeTruthy()
   })
 
   it('collapses and expands the whole sidebar', () => {
