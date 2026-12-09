@@ -214,6 +214,7 @@ func (s *twoEngStore) GetEngagement(_ context.Context, id int64) (*tools.Engagem
 }
 
 func TestLaunchOneActiveEngagement(t *testing.T) {
+	t.Setenv("ARTEX_PARALLEL_ENGAGEMENTS", "1")
 	a := newLaunchAPI(t, &twoEngStore{}, "launch-tok")
 	h := a.Handler()
 	modelReq(t, h, "POST", "/api/models", `{"kind":"anthropic-api","secret":"sk-ant-api03-aaaaaaaaaaaaaaaa"}`)
@@ -225,13 +226,32 @@ func TestLaunchOneActiveEngagement(t *testing.T) {
 	if rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok"); !strings.Contains(rec.Body.String(), `"action":"none"`) {
 		t.Fatalf("engagement 8 started while 7 was live: %s", rec.Body)
 	}
-	if list := modelReq(t, h, "GET", "/api/launch?task=8", ""); !strings.Contains(list.Body.String(), "waiting: a run of engagement #7 is live") {
+	if list := modelReq(t, h, "GET", "/api/launch?task=8", ""); !strings.Contains(list.Body.String(), "waiting: 1 other engagement(s) have a live run (limit 1") {
 		t.Fatalf("no waiting message: %s", list.Body)
 	}
 	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"done"}`, "launch-tok")
 	rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok")
 	if !strings.Contains(rec.Body.String(), `"task_id":8`) || len(switched) != 2 || switched[1] != 8 {
 		t.Fatalf("engagement 8 did not start after 7 ended: %s %v", rec.Body, switched)
+	}
+}
+
+func TestLaunchParallelEngagements(t *testing.T) {
+	a := newLaunchAPI(t, &twoEngStore{}, "launch-tok")
+	h := a.Handler()
+	modelReq(t, h, "POST", "/api/models", `{"kind":"anthropic-api","secret":"sk-ant-api03-aaaaaaaaaaaaaaaa"}`)
+	modelReq(t, h, "POST", "/api/launch", `{"task_id":7}`)
+	var job LaunchJob
+	_ = json.Unmarshal(launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok").Body.Bytes(), &job)
+	launcherReq(t, h, "/api/launcher/report", `{"id":"`+job.ID+`","status":"running","run":"20261206-150000-e7-claude"}`, "launch-tok")
+	before := len(switched)
+	modelReq(t, h, "POST", "/api/launch", `{"task_id":8}`)
+	rec := launcherReq(t, h, "/api/launcher/claim", `{}`, "launch-tok")
+	if !strings.Contains(rec.Body.String(), `"task_id":8`) {
+		t.Fatalf("engagement 8 did not start beside 7: %s", rec.Body)
+	}
+	if len(switched) != before {
+		t.Fatalf("a second engagement's run moved the active engagement: %v", switched)
 	}
 }
 

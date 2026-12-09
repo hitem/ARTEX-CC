@@ -120,7 +120,7 @@ func (t *Traffic) authorizeAndGuard(res http.ResponseWriter, req *http.Request) 
 		_, _ = res.Write(blockedBody(err))
 		return false, err
 	}
-	if err := t.scope.checkHost(req.Context(), target); err != nil {
+	if err := t.scope.checkHost(t.withRunScope(req.Context(), clientIP(req.RemoteAddr)), target); err != nil {
 		slog.Warn("recording proxy refused an out-of-scope target", "target", target, "err", err)
 		res.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		res.Header().Set("X-Artex-Blocked", "out-of-scope")
@@ -150,7 +150,7 @@ func (t *Traffic) guardFlow(f *mproxy.Flow) bool {
 		}
 		return true
 	}
-	if err := t.scope.checkHost(ctx, f.Request.URL.Host); err != nil {
+	if err := t.scope.checkHost(t.withRunScope(ctx, flowClient(f)), f.Request.URL.Host); err != nil {
 		slog.Warn("recording proxy refused an out-of-scope target", "target", f.Request.URL.Host, "err", err)
 		f.Response = &mproxy.Response{
 			StatusCode: http.StatusForbidden,

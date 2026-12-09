@@ -61,6 +61,14 @@ Engagement (artex task id): {{TASK}}. The artex MCP server (`artex` tools) is yo
 - Prove before claiming: name the harmless explanation, send a control request that must behave
   differently if the issue is real, show the effect itself. A status code alone proves nothing.
   If the harmless explanation stands, it is a fact, not a finding.
+- Known vulnerabilities: for every product whose version you can prove, `cve_path lookup <product>
+  <version>` (`--ecosystem` for libraries), rule out backports and unreachable features, then
+  `cve_path patch <CVE-id> --out /work/cve` and read the diff. Prove it with a harmless PoC (only
+  the vulnerable version behaves that way) and a control; no destructive payloads, no shells, never
+  run public exploit code. Not provable: a fact and a coverage entry, not a finding.
+- Before you stop: every technology has a known-CVE coverage entry, every risk area an outcome,
+  open intents are zero or explained. A blocked test tries variants within the rules first (other
+  endpoints, methods, parameter places, encodings); never rotate exits or fingerprints.
 - Every confirmed issue: `report_finding` (name, vulnclass, summary with where/impact/fix, raw
   evidence, asset_ids, severity by shown impact), `save_evidence` for longer output,
   `bind_finding_traffic` for the recorded request. A PoC you write (script, request file,

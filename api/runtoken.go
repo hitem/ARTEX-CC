@@ -14,6 +14,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
 
 // runDeniedTools are MCP tools a run token may not call: commands outside the sandbox, other
@@ -142,6 +144,10 @@ func (a *API) RunMCPGate(mcpToken string, next http.Handler) http.Handler {
 		}
 		r.Header.Set("Authorization", "Bearer "+mcpToken)
 		r.Header.Set("X-Artex-Run", run.Run)
+		// The run's own engagement, whatever engagement is active (mcpserver/runtask.go).
+		if run.TaskID > 0 {
+			r = r.WithContext(tools.WithRunTask(r.Context(), run.TaskID))
+		}
 		next.ServeHTTP(w, r)
 	})
 }

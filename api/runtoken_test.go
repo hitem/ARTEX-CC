@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
 
 func startAgentRun(t *testing.T, h http.Handler) string {
@@ -58,6 +60,7 @@ func TestRunMCPGate(t *testing.T) {
 	h := a.Handler()
 	tok := startAgentRun(t, h)
 	var seenAuth, seenRun, seenBody string
+	var seenTask int64
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer main" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -65,6 +68,7 @@ func TestRunMCPGate(t *testing.T) {
 		}
 		b, _ := io.ReadAll(r.Body)
 		seenAuth, seenRun, seenBody = r.Header.Get("Authorization"), r.Header.Get("X-Artex-Run"), string(b)
+		seenTask = tools.RunTask(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
 	gate := a.RunMCPGate("main", next)
@@ -82,6 +86,9 @@ func TestRunMCPGate(t *testing.T) {
 	if rec := call("Bearer "+tok, allowed); rec.Code != http.StatusOK || seenAuth != "Bearer main" || seenRun != "20261206-120000-agent" || seenBody != allowed {
 		t.Fatalf("allowed call: %d auth=%q run=%q body=%q", rec.Code, seenAuth, seenRun, seenBody)
 	}
+	if seenTask != 4 {
+		t.Fatalf("the run's engagement was not passed on: %d, want 4", seenTask)
+	}
 	for _, name := range []string{"capture_command_output", "switch_engagement", "delete_engagement", "traffic_clear"} {
 		seenBody = ""
 		rec := call("Bearer "+tok, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"`+name+`"}}`)
@@ -97,6 +104,9 @@ func TestRunMCPGate(t *testing.T) {
 	// The main token passes untouched; a wrong token reaches next unchanged (401 there).
 	if rec := call("Bearer main", allowed); rec.Code != http.StatusOK {
 		t.Fatalf("main token: %d", rec.Code)
+	}
+	if seenTask != 0 {
+		t.Fatalf("the main token got a run engagement: %d", seenTask)
 	}
 	if rec := call("Bearer artexrun_nope", allowed); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("unknown run token: %d, want 401", rec.Code)

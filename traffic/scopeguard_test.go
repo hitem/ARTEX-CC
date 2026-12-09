@@ -125,3 +125,23 @@ func TestAuthorizeAndGuardRefusesOutOfScope(t *testing.T) {
 		t.Fatalf("in-scope target refused: %v", err)
 	}
 }
+
+func TestScopeGuardRunEngagement(t *testing.T) {
+	g := &scopeGuard{allowFile: filepath.Join(t.TempDir(), "none.txt"), ttl: time.Minute}
+	var asked []int64
+	g.active = func() int64 { return 1 }
+	g.check = func(_ context.Context, taskID int64, host string) (bool, string, string, error) {
+		asked = append(asked, taskID)
+		return taskID == 7, "", "example.com", nil
+	}
+	if err := g.checkHost(context.Background(), "example.com:443"); !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("active engagement 1 let it through: %v", err)
+	}
+	ctx := context.WithValue(context.Background(), scopeTaskKey{}, int64(7))
+	if err := g.checkHost(ctx, "example.com:443"); err != nil {
+		t.Fatalf("run on engagement 7 refused: %v", err)
+	}
+	if len(asked) != 2 || asked[0] != 1 || asked[1] != 7 {
+		t.Fatalf("scope checked for %v, want [1 7]", asked)
+	}
+}

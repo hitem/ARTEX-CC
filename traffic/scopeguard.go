@@ -140,6 +140,9 @@ func (g *scopeGuard) checkHost(ctx context.Context, hostport string) error {
 		return fmt.Errorf("%w: %s (scope not loaded yet)", ErrOutOfScope, host)
 	}
 	taskID := active()
+	if run := scopeTask(ctx); run > 0 { // fork: a run box is held to its own engagement's scope
+		taskID = run
+	}
 	key := fmt.Sprintf("%d|%s", taskID, host)
 	if v, ok := g.cache.Load(key); ok && time.Now().Before(v.(scopeVerdict).expires) {
 		return v.(scopeVerdict).err

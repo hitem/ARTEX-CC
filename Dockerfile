@@ -104,14 +104,16 @@ RUN chmod +x /app/artex-cc /app/docker-entrypoint.sh \
 # Fork tooling: tool data setup on every start (tooling/start.sh), egress and recon helpers on
 # PATH. Machine-specific settings live on the data volume (/app/data/tooling), never in the image.
 COPY tooling/start.sh tooling/container-init.sh tooling/egress.sh tooling/web_probe.sh \
-     tooling/subdomain_enum.sh tooling/nuclei_progress.sh tooling/recon_dns.py /opt/artex-tooling/
+     tooling/subdomain_enum.sh tooling/nuclei_progress.sh tooling/recon_dns.py tooling/cve_path.py \
+     /opt/artex-tooling/
 RUN chmod +x /opt/artex-tooling/* \
     && ln -s /opt/artex-tooling/egress.sh /usr/local/bin/egress \
     && ln -s /opt/artex-tooling/container-init.sh /usr/local/bin/tooling-init \
     && ln -s /opt/artex-tooling/web_probe.sh /usr/local/bin/web_probe \
     && ln -s /opt/artex-tooling/subdomain_enum.sh /usr/local/bin/subdomain_enum \
     && ln -s /opt/artex-tooling/nuclei_progress.sh /usr/local/bin/nuclei_progress \
-    && ln -s /opt/artex-tooling/recon_dns.py /usr/local/bin/recon_dns
+    && ln -s /opt/artex-tooling/recon_dns.py /usr/local/bin/recon_dns \
+    && ln -s /opt/artex-tooling/cve_path.py /usr/local/bin/cve_path
 # Where the startup banner and web-info say to connect; compose overrides
 # these when it publishes other host ports.
 ENV ARTEX_PUBLIC_URL=http://localhost:9400 \

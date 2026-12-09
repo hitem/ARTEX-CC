@@ -29,6 +29,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -482,7 +483,15 @@ func (a *API) handleLaunchPauseResume(want string) http.HandlerFunc {
 	}
 }
 
-// liveStatus: a run that holds the active engagement.
+// parallelEngagements is how many engagements may have a live run at once (fork).
+func parallelEngagements() int {
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("ARTEX_PARALLEL_ENGAGEMENTS"))); err == nil && n >= 1 && n <= 8 {
+		return n
+	}
+	return 3
+}
+
+// liveStatus: a run that is queued to start, running or paused.
 func liveStatus(s string) bool {
 	return s == "starting" || s == "running" || s == "paused" || s == "stopping"
 }
@@ -545,29 +554,38 @@ func (a *API) handleLauncherClaim(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
 		return
 	}
-	// One active engagement: a run for another engagement waits until the live one has ended.
+	// Fork: runs on different engagements work side by side (each run's MCP calls and proxy scope
+	// follow its own engagement: mcpserver/runtask.go, traffic/scopetask.go), up to
+	// ARTEX_PARALLEL_ENGAGEMENTS (default 3). Only a run that starts when no other engagement is
+	// live makes its engagement the active one, so a live run never moves the host's session.
+	others := map[int64]bool{}
 	for _, q := range a.launch.reqs {
 		if q.TaskID != next.TaskID && liveStatus(q.Status) {
-			msg := fmt.Sprintf("waiting: a run of engagement #%d is live, and ARTEX has one active engagement", q.TaskID)
-			if next.Message != msg {
-				next.Message, next.Updated = msg, nowStamp()
-				a.saveLaunchesLocked()
-			}
+			others[q.TaskID] = true
+		}
+	}
+	if limit := parallelEngagements(); len(others)+1 > limit {
+		msg := fmt.Sprintf("waiting: %d other engagement(s) have a live run (limit %d, ARTEX_PARALLEL_ENGAGEMENTS)", len(others), limit)
+		if next.Message != msg {
+			next.Message, next.Updated = msg, nowStamp()
+			a.saveLaunchesLocked()
+		}
+		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+		return
+	}
+	if len(others) == 0 {
+		if a.launch.switchTo == nil {
+			next.Status, next.Message, next.Updated = "failed", "this server cannot switch the active engagement", nowStamp()
+			a.saveLaunchesLocked()
 			writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
 			return
 		}
-	}
-	if a.launch.switchTo == nil {
-		next.Status, next.Message, next.Updated = "failed", "this server cannot switch the active engagement", nowStamp()
-		a.saveLaunchesLocked()
-		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
-		return
-	}
-	if err := a.launch.switchTo(r.Context(), next.TaskID); err != nil {
-		next.Status, next.Message, next.Updated = "failed", "could not make the engagement active: "+err.Error(), nowStamp()
-		a.saveLaunchesLocked()
-		writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
-		return
+		if err := a.launch.switchTo(r.Context(), next.TaskID); err != nil {
+			next.Status, next.Message, next.Updated = "failed", "could not make the engagement active: "+err.Error(), nowStamp()
+			a.saveLaunchesLocked()
+			writeJSON(w, http.StatusOK, LaunchJob{Action: "none"})
+			return
+		}
 	}
 	a.models.mu.Lock()
 	p := a.readModelsLocked().find(next.ProfileID)

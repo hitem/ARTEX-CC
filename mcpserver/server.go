@@ -42,6 +42,9 @@ type Server struct {
 	wrapup        *wrapupCache
 	callHook      func(identity string) (done func())
 	version       string
+
+	runRegMu sync.Mutex                // fork: runtask.go
+	runRegs  map[int64]*tools.Registry // engagement -> its tools, for run boxes on other engagements
 }
 
 // Option is a functional option for configuring a Server.
@@ -147,6 +150,10 @@ func (s *Server) addTool(t tools.Tool) {
 		s.noteIdentity(ctx)
 		if s.callHook != nil {
 			defer s.callHook(tools.IdentityName(ctx))()
+		}
+		// Fork: a run box's call runs against its own engagement (runtask.go).
+		if rt, ok := s.toolForRun(ctx, t.Name); ok {
+			return makeHandlerWithNotifier(rt, s.notifier, s.wrapup)(ctx, req)
 		}
 		return handle(ctx, req)
 	})

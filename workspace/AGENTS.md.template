@@ -296,7 +296,38 @@ When asked to test a new target (for example "pentest example.com"):
 
 **After an ARTEX restart or rebuild the active MCP engagement resets to the startup one (#1).** Call `switch_engagement` (or check `engagement_status`) before writing anything.
 
-ARTEX has one active MCP engagement for all clients; do not run two agents on different engagements at the same time. Captured traffic is global, so filter the Traffic page by host.
+Runs in run boxes (started from the dashboard, or `run.sh start <label> <task_id>`) can work on up to
+three engagements at once (`ARTEX_PARALLEL_ENGAGEMENTS`): each run's artex calls and proxy scope follow
+its own engagement. Sessions on the host (this one) share one active engagement: `switch_engagement`
+moves it for all of them, so do not run two host sessions on different engagements at the same time. Captured traffic is global, so filter the Traffic page by host.
+
+## Getting further: patterns, known vulnerabilities, not giving up early
+
+- **Patterns first, as additions only.** At the start of an engagement read `tooling/patterns/patterns.md`
+  (regenerate it after each engagement: `wsl.exe -- python3 -I ~/docker/ARTEX-CC/tooling/patterns.py
+  --out <workspace>/tooling/patterns`). It is computed from ARTEX's records, not written by agents. Use it to
+  add tests for the technologies you see, to double-check known false-positive traps, and to ask
+  early for what unblocked past gaps (for example test accounts for authorization testing). Never
+  use it to skip a test or lower a severity; your own ideas from this target still come first.
+- **Known-vulnerability path** for every product whose version you can prove (banner, version file,
+  generator tag, asset hash; a guess is not a version):
+  1. `cve_path lookup <product> <version>` in the run box (`--ecosystem npm|PyPI|...` for libraries,
+     `--vendor` when NVD needs it). Record each serious candidate as an intent.
+  2. Rule out the cheap explanations: a distribution backport (package suffix, vendor build), the
+     vulnerable feature or configuration not being reachable.
+  3. `cve_path patch <CVE-id> --out /work/cve` and read the diff as text: which input reaches the
+     changed code, and what the fixed code now rejects or does differently.
+  4. Write a harmless PoC that shows that difference (a response, error or timing that only the
+     vulnerable version gives), with a control request. No destructive payloads, no data changes,
+     no shells; going further needs the user's OK. Public exploits: read them, never run their code.
+     Diffing closed-source binaries: ask first.
+  5. Proven: a finding with the PoC saved (kind `poc`). Not provable: a fact ("affected by version
+     only; checked: ...") and a coverage entry, never a finding.
+- **Exhaust before done.** A run is done only when every detected technology has a known-CVE
+  coverage entry, every risk area has an outcome, and open intents are zero or explained. A blocked
+  test first tries variants that stay within the rules (other endpoints, methods, parameter
+  places, encodings, content types, logged-in and logged-out); then its blocker is recorded with
+  what would unblock it. Never rotate exits, change fingerprints or slow-drip to get past a block.
 
 ## Validating findings (adapted from redcat's triage method)
 
