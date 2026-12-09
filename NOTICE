@@ -23,6 +23,7 @@ modified by SREsAreHumanToo starting 2026-11-21:
   traffic/                          (including traffic/hookvm and traffic/rewrite)
   egress/
   report/
+  parts of ingest/nmap.go
   store/schema.sql
   store/store.go, and parts of other files in store/ and tools/
   web/src/lib/status.ts

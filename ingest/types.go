@@ -4,6 +4,19 @@ package ingest
 type Result struct {
 	Assets   []Asset
 	Findings []Finding
+
+	HostsDown       int
+	FilteredPorts   int
+	FilteredReasons []string
+	Inconclusive    []InconclusiveHost
+}
+
+// InconclusiveHost is a host the scanner reported up but whose probes all came
+// back filtered with unreachable reasons, so it yields no assets.
+type InconclusiveHost struct {
+	IP              string
+	FilteredPorts   int
+	FilteredReasons []string
 }
 
 // Asset is a single network asset extracted from scanner output.

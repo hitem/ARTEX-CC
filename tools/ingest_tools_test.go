@@ -15,6 +15,7 @@ type ingestMockStore struct {
 	addFindID   int64
 	addFindErr  error
 	insertCount int
+	facts       []map[string]any
 }
 
 func (m *ingestMockStore) InsertAsset(_ context.Context, _ int64, _ AssetInput) (int64, error) {
@@ -23,6 +24,11 @@ func (m *ingestMockStore) InsertAsset(_ context.Context, _ int64, _ AssetInput) 
 	}
 	m.insertCount++
 	return m.insertedID, nil
+}
+
+func (m *ingestMockStore) AddFact(_ context.Context, _, _ int64, payload map[string]any, _ []int64) (int64, error) {
+	m.facts = append(m.facts, payload)
+	return int64(len(m.facts)), nil
 }
 
 func (m *ingestMockStore) AddFinding(_ context.Context, _ FindingInput) (int64, int64, error) {
@@ -381,5 +387,71 @@ func TestIngestScannerOutputStoreErrorRedactsUserinfo(t *testing.T) {
 	}
 	if !strings.Contains(r.Content, "asset https://example.com/") || strings.Contains(r.Content, "s3cret") {
 		t.Errorf("expected redacted asset ref in errors, got: %s", r.Content)
+	}
+}
+
+func TestIngestScannerOutputNmapHostStatus(t *testing.T) {
+	t.Parallel()
+	ms := &ingestMockStore{insertedID: 1}
+	reg := NewRegistry()
+	RegisterIngestTools(reg, ms, 1, 1)
+
+	tool, _ := reg.Lookup("ingest_scanner_output")
+	nmap := `<?xml version="1.0"?>
+<nmaprun scanner="nmap">
+<host><status state="up" reason="syn-ack"/><address addr="10.0.0.1" addrtype="ipv4"/>
+<ports><extraports state="filtered" count="998"><extrareasons reason="no-responses" count="998"/></extraports>
+<port protocol="tcp" portid="9443"><state state="open" reason="syn-ack"/><service name="http" tunnel="ssl"/></port>
+</ports></host>
+<host><status state="down" reason="no-response"/><address addr="10.0.0.2" addrtype="ipv4"/></host>
+<host><status state="up" reason="user-set"/><address addr="10.0.0.3" addrtype="ipv4"/>
+<ports><extraports state="filtered" count="1000"><extrareasons reason="host-unreaches" count="1000"/></extraports></ports>
+</host>
+</nmaprun>`
+	in, _ := json.Marshal(map[string]string{"scanner": "nmap", "output": nmap})
+	r, err := tool.Run(context.Background(), in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if r.IsError {
+		t.Fatalf("expected success, got error: %s", r.Content)
+	}
+	var out struct {
+		AssetsCreated     int      `json:"assets_created"`
+		HostsDown         int      `json:"hosts_down"`
+		FilteredPorts     int      `json:"filtered_ports"`
+		FilteredReasons   []string `json:"filtered_reasons"`
+		InconclusiveCount int      `json:"inconclusive_count"`
+		FactsCreated      int      `json:"facts_created"`
+		InconclusiveHosts []struct {
+			IP              string   `json:"ip"`
+			FilteredPorts   int      `json:"filtered_ports"`
+			FilteredReasons []string `json:"filtered_reasons"`
+		} `json:"inconclusive_hosts"`
+	}
+	if err := json.Unmarshal([]byte(r.Content), &out); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if out.AssetsCreated != 2 || ms.insertCount != 2 {
+		t.Errorf("assets_created = %d (inserted %d), want 2", out.AssetsCreated, ms.insertCount)
+	}
+	if out.HostsDown != 1 || out.FilteredPorts != 1998 || out.InconclusiveCount != 1 {
+		t.Errorf("unexpected counts: %s", r.Content)
+	}
+	if strings.Join(out.FilteredReasons, ",") != "host-unreach,no-response" {
+		t.Errorf("filtered_reasons = %v", out.FilteredReasons)
+	}
+	if len(out.InconclusiveHosts) != 1 || out.InconclusiveHosts[0].IP != "10.0.0.3" ||
+		out.InconclusiveHosts[0].FilteredPorts != 1000 ||
+		strings.Join(out.InconclusiveHosts[0].FilteredReasons, ",") != "host-unreach" {
+		t.Errorf("inconclusive_hosts = %+v", out.InconclusiveHosts)
+	}
+	if out.FactsCreated != 1 || len(ms.facts) != 1 {
+		t.Fatalf("facts_created = %d (recorded %d), want 1", out.FactsCreated, len(ms.facts))
+	}
+	f := ms.facts[0]
+	if f["ip"] != "10.0.0.3" || f["filtered_ports"] != 1000 || f["source"] != "tool_output" ||
+		f["summary"] != "nmap: host 10.0.0.3 scan inconclusive (0 open ports; 1000 filtered: host-unreach)" {
+		t.Errorf("fact payload = %v", f)
 	}
 }
