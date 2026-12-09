@@ -9,6 +9,12 @@ many engagements it comes from; one engagement is an observation, two or more a 
 The report only ever adds work: tests worth running on a technology, false-positive traps to
 double-check, blockers to solve early. It never says to skip a test or lower a severity (agent rules).
 
+Self-healing: KNOWN_FIXES maps problems seen before (out-of-scope refusals, DNS sinkholes, origin
+overload, stale run tokens, ...) to their fix. Whenever the records show one of them again, the report
+lists it with the fix, so the next run starts by avoiding it. The fixes are code, reviewed like code.
+
+Every agent run gets this report at the start (run.sh writes it to /work/.artex/patterns.md).
+
 Usage (WSL or Linux, where `docker exec artex-cc-postgres-1` works; read-only queries):
   python3 -I tooling/patterns.py [--out <dir>]     writes <dir>/patterns.md and patterns.json
 Engagements appear as #id only; host names, addresses and scope names in free text are masked.
@@ -30,6 +36,32 @@ def q(sql):
         sys.exit(f"patterns: query failed: {r.stderr.strip()[:300]}")
     return list(csv.DictReader(io.StringIO(r.stdout)))
 
+
+# (name, regex over error, coverage, blocker and dismissal text, fix). Add a line when a new
+# problem with a known fix turns up; keep the fix within the rules (never rotate exits or evade).
+KNOWN_FIXES = [
+    ("Out-of-scope refusal", r"out-of-scope|X-Artex-Blocked: out-of-scope|not in (the )?scope",
+     "Check engagement_status and switch_engagement (after a restart the active one is #1); new scope "
+     "waits for the user's approval in the web UI. Never look for another route."),
+    ("Private or loopback destination", r"private-destination|resolves to (a )?(private|loopback)",
+     "Record a fact (resolves to a private/loopback address, not tested) and skip the host."),
+    ("DNS sinkhole or VPN DNS block", r"sinkhole|null.?route|SERVFAIL|NXDOMAIN|no such host|could not resolve",
+     "Resolve through DNS-over-HTTPS or the egress exit; treat sinkholed answers as false positives."),
+    ("Origin overloaded / rate limited", r"52[0-4]|429|too many requests|rate.?limit|connection reset|origin.*(down|unreachable)",
+     "Lower the rate (nuclei -rl 5 -c 5 or less) and pause; never rotate exits to get past it."),
+    ("Run token rejected", r"401.*(mcp|token)|unauthori[sz]ed.*(mcp|token)|invalid run token",
+     "Get a fresh run token: run.sh agent-token <run id> (artex was restarted)."),
+    ("Tool missing in the box", r"command not found|not installed",
+     "Install it with run.sh install <id> <manager> <official name> --reason ...; check the spelling and project first."),
+    ("Tool install failed", r"install.*fail|failed.*install|github .* failed",
+     "Check the project's release names for this architecture, or use its official go/pip package instead."),
+    ("No execute in /tmp or HOME", r"permission denied|exec format|noexec",
+     "Run scripts with their interpreter (sh script.sh, python3 script.py); /tmp and HOME are noexec."),
+    ("Timeouts through the exit", r"timed? ?out|deadline exceeded",
+     "Check the exit with egress show (and egress pick if it is down) before retrying."),
+    ("Authorization tests blocked for lack of accounts", r"no (test )?accounts?|need(s)? (an? )?(login|account|credential)|authenticated testing",
+     "Ask the user for test accounts (two per role) at the start of the engagement."),
+]
 
 ALIASES = {"information-disclosure": "info-disclosure", "authz-idor-business-logic": "authz-business-logic"}
 HOST_RE = re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b|\b\d{1,3}(?:\.\d{1,3}){3}\b", re.I)
@@ -80,8 +112,9 @@ def main():
                     FROM coverage_ledger c JOIN tasks t ON t.id = c.task_id""")
     intents = q("""SELECT exploration_id AS eng, state, blocked_reason FROM exploration_nodes
                    WHERE kind = 'intent'""")
-    errors = q("""SELECT exploration_id AS eng, COALESCE(NULLIF(tool, ''), kind) AS tool, count(*) AS n
-                  FROM activity WHERE is_error GROUP BY 1, 2""")
+    errors = q("""SELECT exploration_id AS eng, kind, COALESCE(NULLIF(tool, ''), kind) AS tool,
+                  left(COALESCE(summary, '') || ' ' || COALESCE(detail, ''), 600) AS text
+                  FROM activity WHERE is_error""")
 
     tech_of = {r["id"]: [tech(x) for x in r["tech"].split("|") if x.strip()] for r in assets}
 
@@ -128,17 +161,38 @@ def main():
         if i["state"] in ("open", "running"):
             open_intents[i["eng"]] += 1
 
-    # 5. tools that fail
+    # 5. tools that fail (an install the guard refused is the guard working, counted apart)
     tool_err = defaultdict(lambda: {"n": 0, "engs": set()})
+    refused = Counter()
+    is_refusal = lambda e: e["kind"] == "install" and ": refused" in e["text"]
     for e in errors:
+        if is_refusal(e):
+            refused[e["tool"]] += 1
+            continue
         t = tool_err[e["tool"]]
-        t["n"] += int(e["n"])
+        t["n"] += 1
         t["engs"].add(e["eng"])
+
+    # 6. known problems seen again, with their fix (self-healing)
+    texts = [(e["eng"], e["text"]) for e in errors if not is_refusal(e)]
+    texts += [(c["eng"], c["reason"]) for c in coverage if c["outcome"] in ("needs_follow_up", "blocked", "not_tested")]
+    texts += [(i["eng"], i["blocked_reason"]) for i in intents]
+    seen = defaultdict(lambda: {"n": 0, "engs": set()})
+    for eng, text in texts:
+        for name, rx, _ in KNOWN_FIXES:
+            if text and re.search(rx, text, re.I):
+                seen[name]["n"] += 1
+                seen[name]["engs"].add(eng)
 
     engs = {f["eng"] for f in findings} | {c["eng"] for c in coverage}
     kind = lambda n: "pattern" if n >= 2 else "observation"
     out = {"generated": str(date.today()), "engagements": len(engs), "classes": [], "technologies": [], "gaps": [],
-           "blockers": [], "tool_errors": [], "open_intents": dict(open_intents)}
+           "blockers": [], "tool_errors": [], "open_intents": dict(open_intents),
+           "install_refused": dict(refused), "known_problems": []}
+    for name, rx, fix in KNOWN_FIXES:
+        if name in seen:
+            out["known_problems"].append({"problem": name, "times": seen[name]["n"],
+                                          "engagements": len(seen[name]["engs"]), "fix": fix})
     for k, c in sorted(cls.items(), key=lambda kv: -(kv[1]["confirmed"] + kv[1]["dismissed"])):
         out["classes"].append({"class": k, "confirmed": c["confirmed"], "dismissed": c["dismissed"], "resolved": c["resolved"],
                                "engagements": len(c["engs"]), "kind": kind(len(c["engs"])),
@@ -170,7 +224,10 @@ def render(o):
          "Recomputed from ARTEX's records on every run; nothing here was written by an agent.",
          "Use it to ADD work: tests to run, traps to double-check, blockers to solve early.",
          "Never use it to skip a test or to lower a severity. *observation* = one engagement, *pattern* = two or more.", ""]
-    L += ["## False-positive traps (classes that were dismissed)", ""]
+    L += ["## Known problems seen before, and their fix (avoid them from the start)", ""]
+    L += [f"- **{k['problem']}** ({k['times']} time(s) in {k['engagements']} engagement(s)): {k['fix']}"
+          for k in o.get("known_problems", [])] or ["- none seen"]
+    L += ["", "## False-positive traps (classes that were dismissed)", ""]
     traps = [c for c in o["classes"] if c["dismissed"]]
     L += [f"- `{c['class']}`: {c['dismissed']} dismissed, {c['confirmed']} confirmed ({c['kind']}). "
           f"Prove it with a control before reporting." + (f" Reasons: {'; '.join(c['dismiss_reasons'])}" if c["dismiss_reasons"] else "")
@@ -189,6 +246,9 @@ def render(o):
     L += [f"- {b['reason']} ({b['engagements']} engagement(s), {b['kind']})" for b in o["blockers"]] or ["- none recorded"]
     L += ["", "## Tools that fail (check their setup before relying on them)", ""]
     L += [f"- `{t['tool']}`: {t['errors']} errors in {t['engagements']} engagement(s) ({t['kind']})" for t in o["tool_errors"][:15]] or ["- none"]
+    if o.get("install_refused"):
+        L += ["", "Installs the guard refused (lookalike names, URLs, paths; working as intended): "
+              + ", ".join(f"`{t}` ({n})" for t, n in sorted(o["install_refused"].items()))]
     if o["open_intents"]:
         L += ["", "## Engagements left with open intents", "",
               "- " + ", ".join(f"#{e}: {n}" for e, n in sorted(o["open_intents"].items()))]

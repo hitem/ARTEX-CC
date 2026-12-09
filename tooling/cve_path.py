@@ -14,6 +14,11 @@ downloads, and a diff is saved as text for the agent to read.
   cve_path patch <CVE-or-GHSA-id> [--out <dir>]
       Every fix commit the advisories link to, saved as <out>/<id>/<n>-<repo>-<sha>.diff, plus
       advisory.json. Read the diff to see what changed and how to check for it harmlessly.
+  cve_path plan <product> <version> [--ecosystem ...] [--vendor ...] [--top 5] --out <dir>
+      lookup + patch for the worst CVEs, then a test plan (<out>/plan.md, plan.json): per CVE an
+      intent to record in artex, what to rule out first, the changed code (files and the guard lines
+      the fix added), and the PoC to build: a harmless request that only the vulnerable version
+      answers differently, with a control.
 
 Output: JSON on stdout (and lookup.json / advisory.json in --out). Version matches are leads,
 not findings: distributions backport fixes without changing the version (see the agent rules).
@@ -129,6 +134,8 @@ def cmd_lookup(a):
     if not a.ecosystem and not cpes:
         out["note"] = "No exact CPE for this product and version in NVD. Try --vendor, the NVD product name, or --ecosystem."
     save(a.out, "lookup.json", out)
+    if getattr(a, "quiet", False):
+        return out
     print(json.dumps(out, indent=2))
 
 
@@ -195,7 +202,97 @@ def cmd_patch(a):
     if not links:
         adv["note"] = "No commit links in the advisories. Look at the vendor's release notes or changelog for the fixed version."
     save(d or a.out, "advisory.json", adv)
+    if getattr(a, "quiet", False):
+        return adv
     print(json.dumps(adv, indent=2))
+
+
+# Lines a fix adds that show what it now checks or refuses: the input to aim the PoC at.
+GUARD_RE = re.compile(r"\b(if|unless|throw|raise|reject|deny|forbid|return\s+(false|null|nil|None|-1|err)|validat\w*|sanitiz\w*|escape\w*|"
+                      r"allow\w*|whitelist|blacklist|check\w*|assert\w*|length|limit|max\w*|normaliz\w*|includes|startsWith|"
+                      r"hasOwnProperty|__proto__|constructor|prototype|\.\.\/|realpath|abspath|strict)\b", re.I)
+STRONG_RE = re.compile(r"__proto__|constructor|prototype|sanitiz|escape|validat|reject|deny|forbid|throw|raise|"
+                       r"\.\.\/|realpath|abspath|allow|whitelist|blacklist|strict|normaliz", re.I)
+TEST_PATH_RE = re.compile(r"(^|/)(tests?|spec|__tests__|testdata|fixtures?)(/|$)|[._-](test|spec)\.", re.I)
+
+
+def diff_hints(path):
+    """Non-test files the fix changed, and the guard lines it added there."""
+    files, guards, cur = [], [], ""
+    try:
+        text = open(path, errors="replace").read()
+    except OSError:
+        return files, guards
+    for line in text.splitlines():
+        if line.startswith("diff --git a/"):
+            cur = line.split(" b/")[-1]
+            if not TEST_PATH_RE.search(cur):
+                files.append(cur)
+        elif line.startswith("+") and not line.startswith("+++") and cur and not TEST_PATH_RE.search(cur):
+            code = line[1:].strip()
+            if 4 < len(code) < 200 and GUARD_RE.search(code) and len(guards) < 200:
+                guards.append(f"{cur}: {code}")
+    # Security-specific checks first (prototype keys, escaping, path checks), then plain conditions.
+    guards.sort(key=lambda g: not STRONG_RE.search(g))
+    return files, guards[:12]
+
+
+def cmd_plan(a):
+    if not a.out:
+        sys.exit("cve_path plan: --out <dir> is required (the diffs and the plan are written there)")
+    a.quiet = True
+    found = cmd_lookup(a)
+    items = []
+    for c in found["cves"][: a.top]:
+        a.id = c["id"] if ID_RE.match(c["id"]) else next((i for i in c.get("ids", []) if ID_RE.match(i)), "")
+        adv = cmd_patch(a) if a.id else {"diffs": [], "note": "no CVE or GHSA id to fetch"}
+        files, guards = [], []
+        for d in adv.get("diffs", []):
+            if d.get("file"):
+                f, g = diff_hints(d["file"])
+                files += [x for x in f if x not in files]
+                guards += g
+        items.append({"id": c["id"], "severity": c["severity"], "score": c.get("score"), "kev": c.get("kev"),
+                      "summary": c["summary"], "fixed": c.get("fixed", []),
+                      "diffs": [d.get("file") or d.get("url") for d in adv.get("diffs", [])],
+                      "changed_files": files[:20], "guards": guards[:12], "note": adv.get("note", "")})
+    plan = {"product": a.product, "version": a.version, "ecosystem": a.ecosystem or "", "count": found["count"],
+            "planned": len(items), "items": items}
+    save(a.out, "plan.json", plan)
+    md = render_plan(plan)
+    with open(os.path.join(a.out, "plan.md"), "w") as f:
+        f.write(md)
+    print(md)
+
+
+def render_plan(p):
+    L = [f"# Known-vulnerability test plan: {p['product']} {p['version']}", "",
+         f"{p['count']} CVE(s) match this version; the {p['planned']} worst are planned below (known-exploited first).",
+         "A version match is a lead, not a finding. Record each item as an artex intent, work it, and close it",
+         "with a finding (proven, PoC saved) or a fact plus a coverage entry (not affected, and why).", ""]
+    if not p["items"]:
+        L += ["No CVEs for this product and version. Record a `known-cve` coverage entry: tested, none found."]
+    for i, it in enumerate(p["items"], 1):
+        tag = " (known exploited, CISA KEV)" if it["kev"] else ""
+        L += [f"## {i}. {it['id']}: {it['severity'] or 'unrated'}{tag}", "", it["summary"].strip() or "(no summary)", "",
+              f"**Intent to record:** {p['product']} {p['version']} is affected by {it['id']}. "
+              f"Disproved if the version is not the real one, the fix was backported, or the vulnerable code is not reachable.", "",
+              f"**Fixed in:** {', '.join(it['fixed']) or 'see the advisory'}", "",
+              "**1. Rule out first:** the version is proven (banner, version file, asset hash); no distribution backport",
+              "(package suffix, vendor build); the feature or setting the fix touches is enabled and reachable from outside.", ""]
+        if it["changed_files"]:
+            L += ["**2. What the fix changed** (read the diff as text):", ""] + [f"- `{f}`" for f in it["changed_files"]] + [""]
+            L += [f"Diffs: " + ", ".join(f"`{d}`" for d in it["diffs"] if d), ""]
+        else:
+            L += [f"**2. What the fix changed:** no diff found. {it['note']} Use the vendor's changelog for the fixed version.", ""]
+        if it["guards"]:
+            L += ["Checks the fix added (aim the PoC at the input these now refuse):", "", "```"] + it["guards"] + ["```", ""]
+        L += ["**3. PoC to build:** one harmless request that reaches that code with input the fixed version refuses,",
+              "and a control request with normal input. Proven only if the vulnerable answer differs (status, body,",
+              "error or timing) and the control does not. No destructive payloads, no data changes, no shells.", "",
+              "**4. Close it:** proven: a finding with the PoC note and the bound requests. Not proven: a fact",
+              f"('{it['id']}: affected by version only; checked: ...') and a `known-cve` coverage entry.", ""]
+    return "\n".join(L) + "\n"
 
 
 def save(d, name, obj):
@@ -219,6 +316,14 @@ def main():
     t.add_argument("id")
     t.add_argument("--out", default="")
     t.set_defaults(fn=cmd_patch)
+    pl = sub.add_parser("plan")
+    pl.add_argument("product")
+    pl.add_argument("version")
+    pl.add_argument("--ecosystem", default="")
+    pl.add_argument("--vendor", default="")
+    pl.add_argument("--top", type=int, default=5)
+    pl.add_argument("--out", default="")
+    pl.set_defaults(fn=cmd_plan)
     a = p.parse_args()
     try:
         a.fn(a)

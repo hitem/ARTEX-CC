@@ -340,6 +340,11 @@ for rel, content in json.load(sys.stdin).items():
 
   # Codex and Copilot read their rules from AGENTS.md in the working folder; Claude gets them as a system prompt.
   [ "$runtime" = claude ] || docker exec -u "$U" "$b" sh -c 'cp /etc/artex-agent/rules.md /work/AGENTS.md'
+  # The learning report, recomputed from artex's records for this run (tooling/patterns.py: read-only
+  # queries, hosts masked). A failure here never stops the run; the agent just starts without it.
+  if ! python3 -I "$HERE/../patterns.py" 2>/dev/null | docker exec -i -u "$U" "$b" sh -c 'cat > /work/.artex/patterns.md'; then
+    echo "run: no pattern report for this run (patterns.py failed)" >&2
+  fi
   if [ -n "$task" ]; then
     printf '%s\n' "$task" | docker exec -i -u "$U" "$b" sh -c 'cat > /work/.artex/task.md'
   fi
