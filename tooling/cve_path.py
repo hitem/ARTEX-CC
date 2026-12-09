@@ -59,7 +59,7 @@ def patch_links(refs):
     out = []
     for u in refs:
         u = u.split("#")[0].rstrip("/")
-        if PATCH_RE.match(u) and u not in out:
+        if PATCH_RE.match(u) and u not in out and "/github/advisory-database/" not in u:
             out.append(u)
     return out
 
@@ -137,10 +137,30 @@ def cmd_patch(a):
     if not ID_RE.match(vid):
         sys.exit("cve_path: give a CVE-YYYY-NNNN or GHSA id")
     refs, adv = [], {"id": vid}
+
+    def from_osv(rec):
+        """References plus the fixing commits OSV records in GIT ranges (repo + fixed commit)."""
+        out = [r["url"] for r in rec.get("references", []) or []]
+        for aff in rec.get("affected", []) or []:
+            for rng in aff.get("ranges", []) or []:
+                repo = (rng.get("repo") or "").rstrip("/").removesuffix(".git")
+                if rng.get("type") == "GIT" and re.match(r"^https://(github|gitlab)\.com/", repo):
+                    sep = "/commit/" if "github.com" in repo else "/-/commit/"
+                    out += [repo + sep + e["fixed"] for e in rng.get("events", []) if re.match(r"^[0-9a-f]{7,40}$", e.get("fixed", ""))]
+        return out
+
     try:
         o = get(f"{OSV}/vulns/{urllib.parse.quote(vid)}")
-        adv["osv"] = {k: o.get(k) for k in ("id", "aliases", "summary", "affected", "references")}
-        refs += [r["url"] for r in o.get("references", [])]
+        aff = [{k: x.get(k) for k in ("package", "ranges")} for x in o.get("affected", []) or []]  # no version lists
+        adv["osv"] = {"id": o.get("id"), "aliases": o.get("aliases"), "summary": o.get("summary"), "affected": aff}
+        refs += from_osv(o)
+        # The GitHub advisory alias usually links the fix commit when the CVE record does not.
+        for alias in (o.get("aliases") or [])[:3]:
+            if alias.startswith("GHSA-") and ID_RE.match(alias):
+                try:
+                    refs += from_osv(get(f"{OSV}/vulns/{alias}"))
+                except Exception:
+                    pass
     except Exception as e:
         adv["osv_error"] = str(e)
     if vid.upper().startswith("CVE-"):
