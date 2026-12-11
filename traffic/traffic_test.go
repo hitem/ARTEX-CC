@@ -2,6 +2,8 @@ package traffic
 
 import (
 	"bytes"
+	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -138,6 +140,27 @@ func TestTrafficGetNotFound(t *testing.T) {
 	_, _, err := tr.Get("does-not-exist")
 	if err == nil {
 		t.Fatal("expected error for nonexistent exchange")
+	}
+}
+
+func TestTrafficMeta(t *testing.T) {
+	t.Parallel()
+	tr := openTestTraffic(t)
+	seedExchangeAt(t, tr,
+		"meta-0001", "example.com", "POST", "/login", "https://example.com/login",
+		302, "text/html", 10, 20,
+		"POST /login HTTP/1.1\n", nil, "HTTP/1.1 302 Found\n", nil, 1700001200)
+
+	m, err := tr.Meta("meta-0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "meta-0001" || m.TS != 1700001200 || m.Host != "example.com" || m.Method != "POST" ||
+		m.URL != "https://example.com/login" || m.Status != 302 || m.ContentType != "text/html" || m.RespLen != 20 {
+		t.Fatalf("Meta = %+v", m)
+	}
+	if _, err := tr.Meta("does-not-exist"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("Meta of unknown id: err = %v, want sql.ErrNoRows", err)
 	}
 }
 

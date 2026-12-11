@@ -171,6 +171,45 @@ func TestTrafficMessagesInvalidJSON(t *testing.T) {
 	}
 }
 
+func TestTrafficMessagesMessageTotalExcludesLimitMarker(t *testing.T) {
+	t.Parallel()
+	tr, err := traffic.Open(t.TempDir(), "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tr.Close() })
+	db := tr.DB()
+	if _, err := db.Exec(`INSERT INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
+		VALUES('ws-1',1,'ws.example.com','GET','/ws','wss://ws.example.com/ws',101,'websocket',0,0,'')`); err != nil {
+		t.Fatal(err)
+	}
+	for i, dir := range []string{"c2s", "s2c", "meta"} {
+		if _, err := db.Exec(`INSERT INTO stream_messages(exchange_id,seq,ts,direction,kind,event,event_id,retry,size,payload,truncated) VALUES('ws-1',?,1,?,1,'','',0,1,?,0)`,
+			i+1, dir, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg := NewRegistry()
+	RegisterTrafficTools(reg, tr, &mockStore{}, 1, 1, nil)
+	tool, _ := reg.Lookup("traffic_messages")
+
+	r, err := tool.Run(context.Background(), json.RawMessage(`{"id": "ws-1"}`))
+	if err != nil || r.IsError {
+		t.Fatalf("traffic_messages = %v, %v", r.Content, err)
+	}
+	var got struct {
+		Total        int               `json:"total"`
+		MessageTotal *int              `json:"message_total"`
+		Messages     []json.RawMessage `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(r.Content), &got); err != nil {
+		t.Fatalf("decode %s: %v", r.Content, err)
+	}
+	if got.Total != 3 || len(got.Messages) != 3 || got.MessageTotal == nil || *got.MessageTotal != 2 {
+		t.Fatalf("result = %s; want total 3, 3 rows and message_total 2", r.Content)
+	}
+}
+
 func TestTrafficReplayMissingID(t *testing.T) {
 	t.Parallel()
 	reg := NewRegistry()

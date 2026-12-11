@@ -224,7 +224,7 @@ func makeTrafficMessages(t *traffic.Traffic) Tool {
 			if strings.TrimSpace(a.ID) == "" {
 				return errResult("id is required"), nil
 			}
-			msgs, total, err := t.StreamMessagesByDirection(a.ID, a.Direction, a.Offset, a.Limit)
+			page, err := t.StreamMessagePageByDirection(a.ID, a.Direction, a.Offset, a.Limit)
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
@@ -238,8 +238,8 @@ func makeTrafficMessages(t *traffic.Traffic) Tool {
 				Blob      string `json:"blob,omitempty"`
 				Truncated bool   `json:"truncated,omitempty"`
 			}
-			out := make([]row, len(msgs))
-			for i, m := range msgs {
+			out := make([]row, len(page.Items))
+			for i, m := range page.Items {
 				out[i] = row{
 					Seq:       m.Seq,
 					Direction: m.Direction,
@@ -251,7 +251,7 @@ func makeTrafficMessages(t *traffic.Traffic) Tool {
 					Truncated: m.Truncated,
 				}
 			}
-			return jsonResult(map[string]any{"total": total, "messages": out, "data_note": targetDataNote})
+			return jsonResult(map[string]any{"total": page.Total, "message_total": page.MessageTotal, "messages": out, "data_note": targetDataNote})
 		},
 	}
 }

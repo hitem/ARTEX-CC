@@ -191,8 +191,7 @@ export interface TrafficPage {
   total: number
 }
 
-export interface TrafficDetail {
-  id: string
+export interface TrafficDetail extends TrafficExchange {
   request: string
   response: string
   /** Fork: the recorded method and full URL (for copy as curl). */

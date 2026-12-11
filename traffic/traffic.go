@@ -1625,6 +1625,11 @@ func (t *Traffic) Exists(id string) (bool, error) {
 	return found, err
 }
 
+// Meta returns the metadata row of one exchange, without its bodies.
+func (t *Traffic) Meta(id string) (ExchangeMeta, error) {
+	return scanMeta(t.db.QueryRow(`SELECT `+metaColumns+` FROM exchanges WHERE id=?`, id))
+}
+
 // Get returns the full request/response text of one exchange. Bodies come from
 // the database; rows recorded before bodies moved into SQLite carry a non-empty
 // path and are read from the legacy on-disk tree instead, so history stays

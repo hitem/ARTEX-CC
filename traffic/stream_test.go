@@ -237,6 +237,45 @@ func TestStreamMessagesAndInfo(t *testing.T) {
 	})
 }
 
+func TestStreamMessagePageExcludesLimitMarker(t *testing.T) {
+	t.Parallel()
+	tr := openTestTraffic(t)
+	seedExchange(t, tr,
+		"ws-limit", "ws.test", "GET", "/ws", "wss://ws.test/ws",
+		101, "websocket", 0, 0,
+		"GET /ws HTTP/1.1\n", nil, "HTTP/1.1 101\n", nil)
+
+	db := tr.DB()
+	for i, dir := range []string{"c2s", "s2c", "c2s", "meta"} {
+		if _, err := db.Exec(`INSERT INTO stream_messages(exchange_id,seq,ts,direction,kind,event,event_id,retry,size,payload,truncated) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			"ws-limit", i+1, 1000, dir, 1, "", "", 0, 1, []byte("x"), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		direction        string
+		offset, limit    int
+		items            int
+		total, msgsTotal int
+	}{
+		{"", 0, 50, 4, 4, 3},
+		{"c2s", 0, 50, 3, 3, 2},
+		{"s2c", 0, 50, 2, 2, 1},
+		{"", 0, 1, 1, 4, 3},
+		{"", 3, 50, 1, 4, 3},
+	} {
+		page, err := tr.StreamMessagePageByDirection("ws-limit", tc.direction, tc.offset, tc.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != tc.items || page.Total != tc.total || page.MessageTotal != tc.msgsTotal {
+			t.Errorf("direction %q offset %d limit %d: items=%d total=%d message_total=%d, want %d %d %d",
+				tc.direction, tc.offset, tc.limit, len(page.Items), page.Total, page.MessageTotal, tc.items, tc.total, tc.msgsTotal)
+		}
+	}
+}
+
 func TestStreamInfoSSE(t *testing.T) {
 	t.Parallel()
 	tr := openTestTraffic(t)
