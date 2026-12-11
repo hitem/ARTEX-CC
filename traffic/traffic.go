@@ -2911,16 +2911,38 @@ type NewEndpoint struct {
 }
 
 type TrafficPatterns struct {
-	TopPaths     []PathCount   `json:"top_paths"`
-	ErrorHosts   []ErrorHost   `json:"error_hosts"`
-	NewEndpoints []NewEndpoint `json:"new_endpoints"`
+	TopPaths       []PathCount     `json:"top_paths"`
+	ErrorHosts     []ErrorHost     `json:"error_hosts"`
+	NewEndpoints   []NewEndpoint   `json:"new_endpoints"`
+	ConstantRoutes []ConstantRoute `json:"constant_routes"`
 }
 
+// Patterns finds constant routes on a second connection while the other
+// queries run, since that search scans every exchange.
 func (t *Traffic) Patterns(host string) (*TrafficPatterns, error) {
-	p := &TrafficPatterns{}
 	if t == nil || t.db == nil {
-		return p, nil
+		return &TrafficPatterns{}, nil
 	}
+	var constant []ConstantRoute
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		constant, err = t.constantRoutes(host)
+		done <- err
+	}()
+	p, err := t.patterns(host)
+	if cerr := <-done; err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.ConstantRoutes = constant
+	return p, nil
+}
+
+func (t *Traffic) patterns(host string) (*TrafficPatterns, error) {
+	p := &TrafficPatterns{}
 	where := ""
 	var args []any
 	if h := strings.TrimSpace(host); h != "" {
@@ -3006,7 +3028,7 @@ func (t *Traffic) Patterns(host string) (*TrafficPatterns, error) {
 	if recentThreshold < earliest {
 		recentThreshold = earliest
 	}
-	newArgs := append(append([]any{}, args...), recentThreshold, recentThreshold)
+	newArgs := append(append(append([]any{}, args...), args...), recentThreshold, recentThreshold)
 	newWhere := where
 	if newWhere == "" {
 		newWhere = " WHERE"

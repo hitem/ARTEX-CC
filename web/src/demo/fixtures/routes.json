@@ -3141,7 +3141,7 @@
   },
   {
    "name": "traffic_patterns",
-   "description": "Identify traffic patterns: most-requested paths (by url_template), hosts with the most HTTP errors (4xx/5xx with status breakdown), and endpoints that appeared recently. Optionally filter by host.",
+   "description": "Identify traffic patterns: most-requested paths (by url_template), hosts with the most HTTP errors (4xx/5xx with status breakdown), endpoints that appeared recently, and constant routes: a method and url_template where every recorded exchange got the same status and body length, and whose latest 200 exchanges carry 5 or more distinct inputs (URL and request body; headers do not count) yet all got the same Location and response body. Such a route likely ignores the input being varied (a catch-all, WAF page or unconnected handler): confirm that before spending more effort there. A route that changed its answer partway, such as a WAF that started blocking, is not listed. HEAD and OPTIONS requests and 1xx, 204 and 304 responses are skipped, as are streams and static assets. Up to 10 routes are listed, most distinct inputs first. Optionally filter by host.",
    "read_only": true,
    "category": "traffic",
    "schema": {

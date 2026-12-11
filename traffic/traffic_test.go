@@ -285,21 +285,23 @@ func TestPatternsNewEndpoints(t *testing.T) {
 	seedExchangeAt(t, tr, "old-02", "app.test", "GET", "/old-path", "https://app.test/old-path", 200, "text/html", 0, 100, "", nil, "HTTP 200\n", nil, 1100)
 	seedExchangeAt(t, tr, "new-01", "app.test", "GET", "/new-endpoint", "https://app.test/new-endpoint", 200, "text/html", 0, 100, "", nil, "HTTP 200\n", nil, 2000)
 	seedExchangeAt(t, tr, "new-02", "app.test", "GET", "/new-endpoint", "https://app.test/new-endpoint", 200, "text/html", 0, 100, "", nil, "HTTP 200\n", nil, 2010)
-	p, err := tr.Patterns("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, ne := range p.NewEndpoints {
-		if ne.Path == "/new-endpoint" {
-			found = true
-			if ne.Count != 2 {
-				t.Errorf("new endpoint count = %d, want 2", ne.Count)
+	for _, host := range []string{"", "app.test"} {
+		p, err := tr.Patterns(host)
+		if err != nil {
+			t.Fatalf("host %q: %v", host, err)
+		}
+		found := false
+		for _, ne := range p.NewEndpoints {
+			if ne.Path == "/new-endpoint" {
+				found = true
+				if ne.Count != 2 {
+					t.Errorf("host %q: new endpoint count = %d, want 2", host, ne.Count)
+				}
 			}
 		}
-	}
-	if !found {
-		t.Error("/new-endpoint not found in new endpoints")
+		if !found {
+			t.Errorf("host %q: /new-endpoint not found in new endpoints", host)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -44,9 +45,12 @@ func TestTrafficPatternsEmptyHost(t *testing.T) {
 	if !ok {
 		t.Fatal("traffic_patterns not found")
 	}
-	_, err := tool.Run(context.Background(), json.RawMessage(`{"host": ""}`))
+	r, err := tool.Run(context.Background(), json.RawMessage(`{"host": ""}`))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(r.Content, `"data_note":"`+targetDataNote+`"`) {
+		t.Errorf("result lacks the target data note: %s", r.Content)
 	}
 }
 
