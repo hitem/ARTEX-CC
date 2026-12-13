@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SREsAreHumanToo/ARTEX-CC/estop"
 	"github.com/SREsAreHumanToo/ARTEX-CC/privnet"
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
 )
@@ -95,6 +96,17 @@ func (d *destGuard) checkConn(conn net.Conn) error {
 	return nil
 }
 
+// errEmergencyStop marks a request refused because the operator pulled the emergency stop.
+var errEmergencyStop = fmt.Errorf("emergency stop is on")
+
+func emergencyBody(st estop.State) []byte {
+	msg := "artex recording proxy refused this request: the operator turned on the emergency stop"
+	if st.Reason != "" {
+		msg += " (" + st.Reason + ")"
+	}
+	return []byte(msg + ".\nAll target traffic is halted. Save your notes and wait for the operator; do not look for another route.\n")
+}
+
 func blockedBody(err error) []byte {
 	return []byte("artex recording proxy refused this request: " + err.Error() +
 		"\nTargets on our own side (loopback, private, Docker/WSL) are never tested." +
@@ -110,6 +122,14 @@ func (t *Traffic) authorizeAndGuard(res http.ResponseWriter, req *http.Request) 
 	target := req.Host
 	if req.Method != http.MethodConnect && req.URL != nil && req.URL.Host != "" {
 		target = req.URL.Host
+	}
+	if st := estop.Current(); st.Active {
+		slog.Warn("recording proxy refused a request: emergency stop is on", "target", target)
+		res.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		res.Header().Set("X-Artex-Blocked", estop.BlockedHeader)
+		res.WriteHeader(http.StatusForbidden)
+		_, _ = res.Write(emergencyBody(st))
+		return false, errEmergencyStop
 	}
 	if err := t.dest.check(req.Context(), target); err != nil {
 		slog.Warn("recording proxy refused a destination on our own side", "target", target, "err", err)
@@ -134,6 +154,16 @@ func (t *Traffic) authorizeAndGuard(res http.ResponseWriter, req *http.Request) 
 // guardFlow refuses a request inside an intercepted tunnel whose URL names another,
 // non-public host. It reports whether the flow was answered.
 func (t *Traffic) guardFlow(f *mproxy.Flow) bool {
+	if t != nil && f.Request != nil && f.Request.Method != http.MethodConnect {
+		if st := estop.Current(); st.Active {
+			f.Response = &mproxy.Response{
+				StatusCode: http.StatusForbidden,
+				Header:     http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "X-Artex-Blocked": {estop.BlockedHeader}},
+				Body:       emergencyBody(st),
+			}
+			return true
+		}
+	}
 	if t == nil || (t.dest == nil && t.scope == nil) || f.Request == nil || f.Request.URL == nil || f.Request.Method == http.MethodConnect {
 		return false
 	}

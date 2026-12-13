@@ -16,6 +16,9 @@
 #   run.sh discard <id>                   delete the box and its firewall without collecting anything
 #   run.sh list                           live runs
 #   run.sh pause <id> / resume <id>       freeze / continue a run (the time limit waits while paused)
+#   run.sh pause-all [--runner]           emergency: freeze every live run box (and the shared runner)
+#   run.sh resume-all [--runner]          continue every paused run box (and the shared runner)
+#   run.sh estop                          is the artex emergency stop on? (start refuses while it is)
 #
 # Agent runs (Claude Code inside the run box; start the run with --agent):
 #   run.sh agent <id> --task "..." | --task-file F | --interactive  [--max-turns N] [--model M]
@@ -114,6 +117,7 @@ cmd_build() {
 
 cmd_start() {
   local pos=() minutes="" maxcmd="" out="$HOME/artex-runs" agent="" allow=""
+  if estop_on >/dev/null; then die "the artex emergency stop is on (run.sh estop); no new runs until the operator turns it off"; fi
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --agent) agent=1; shift ;;
@@ -527,6 +531,44 @@ cmd_resume() {  # run.sh resume <id>
 
 is_paused() { [ "$(docker inspect -f '{{.State.Paused}}' "$(box "$1")" 2>/dev/null)" = true ]; }
 
+RUNNER=artex-cc-runner-1
+
+cmd_pause_all() {  # run.sh pause-all [--runner]: freeze every running run box (emergency stop)
+  local c n=0 fail=0
+  for c in $(docker ps --filter label=artex.run.role=box --filter status=running --format '{{.Names}}'); do
+    if docker pause "$c" >/dev/null; then n=$((n+1)); echo "run: paused $c"; else fail=1; fi
+  done
+  if [ "${1:-}" = --runner ] && [ "$(docker inspect -f '{{.State.Running}} {{.State.Paused}}' "$RUNNER" 2>/dev/null)" = "true false" ]; then
+    if docker pause "$RUNNER" >/dev/null; then n=$((n+1)); echo "run: paused $RUNNER"; else fail=1; fi
+  fi
+  echo "run: $n paused"
+  return "$fail"
+}
+
+cmd_resume_all() {  # run.sh resume-all [--runner]
+  local c n=0 fail=0
+  for c in $(docker ps --filter label=artex.run.role=box --filter status=paused --format '{{.Names}}'); do
+    if docker unpause "$c" >/dev/null; then n=$((n+1)); echo "run: resumed $c"; else fail=1; fi
+  done
+  if [ "${1:-}" = --runner ] && [ "$(docker inspect -f '{{.State.Paused}}' "$RUNNER" 2>/dev/null)" = true ]; then
+    if docker unpause "$RUNNER" >/dev/null; then n=$((n+1)); echo "run: resumed $RUNNER"; else fail=1; fi
+  fi
+  echo "run: $n resumed"
+  return "$fail"
+}
+
+estop_on() {  # the artex emergency stop's state (artex-cc emergency-stop status); prints it when on
+  local st; st="$(docker exec artex-cc-artex-1 artex-cc emergency-stop status 2>/dev/null)" || return 1
+  case "$st" in *ON*) echo "$st"; return 0 ;; esac
+  return 1
+}
+
+cmd_estop() {
+  estop_on && return 0
+  docker exec artex-cc-artex-1 artex-cc emergency-stop status 2>/dev/null ||
+    echo "emergency stop: unknown (artex not running, or too old for emergency-stop)"
+}
+
 cmd_stop() {
   local id="${1:-}" dest="${2:-}"; need_run "$id"
   is_paused "$id" && docker unpause "$(box "$id")" >/dev/null   # collecting needs a running box
@@ -603,8 +645,11 @@ case "${1:-}" in
   agent-login) shift; cmd_agent_login "$@" ;;
   agent-status) shift; cmd_agent_status "$@" ;;
   pause) shift; cmd_pause "$@" ;;
+  pause-all) shift; cmd_pause_all "$@" ;;
+  resume-all) shift; cmd_resume_all "$@" ;;
+  estop) shift; cmd_estop ;;
   resume) shift; cmd_resume "$@" ;;
   agent-auth) shift; cmd_agent_auth "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
-  *) sed -n '2,37p' "$0"; exit 1 ;;
+  *) sed -n '2,40p' "$0"; exit 1 ;;
 esac

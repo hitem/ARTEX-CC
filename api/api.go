@@ -131,6 +131,7 @@ func (a *API) Handler() http.Handler {
 	a.registerRunRoutes(mux)    // fork: runs.go
 	a.registerModelRoutes(mux)  // fork: models.go
 	a.registerLaunchRoutes(mux) // fork: launch.go
+	a.registerEstopRoutes(mux)  // fork: estop.go
 	a.registerCoverageRoutes(mux)
 	a.registerCredentialsRoutes(mux)
 	a.registerConstraintsRoutes(mux)

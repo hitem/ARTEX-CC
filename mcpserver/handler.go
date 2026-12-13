@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 
+	"github.com/SREsAreHumanToo/ARTEX-CC/estop"
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -40,6 +41,15 @@ func callerSessionID(ctx context.Context) string {
 // text block. It repeats on every call because subagents share the session.
 func makeHandlerWithNotifier(t tools.Tool, notifier ToolNotifier, wrapup *wrapupCache) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if st := estop.Current(); st.Active {
+			if estop.RefusesTool(t.Name) {
+				slog.Warn("tool refused: emergency stop is on", "tool", t.Name)
+				return mcp.NewToolResultError(t.Name + " refused: " + estop.Notice(st)), nil
+			}
+			res := runTool(ctx, t, notifier, req)
+			res.Content = append(res.Content, mcp.NewTextContent(estop.Notice(st)))
+			return res, nil
+		}
 		res := runTool(ctx, t, notifier, req)
 		if changesWrapup(t.Name) {
 			wrapup.invalidate()

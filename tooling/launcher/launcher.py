@@ -46,6 +46,7 @@ RUNTIMES = {"claude", "codex", "copilot"}
 SECRET_KINDS = {"none", "token", "key", "codex-auth", "files"}
 
 active = {}  # request id -> {"run": run id, "kind": profile kind}
+estop_handled = None  # "since" of the emergency stop already acted on
 
 
 def log(*a):
@@ -251,6 +252,26 @@ def watch():
             finish(req, "the agent finished (exit %s)" % status.split()[-1])
 
 
+def check_estop():
+    """Emergency stop (artex-cc emergency-stop / dashboard): pause every run box and the shared
+    runner once per stop, mark our runs paused. True while the stop is on (no new work then).
+    Lifting the stop resumes nothing: the operator resumes runs one by one."""
+    global estop_handled
+    st = call("/api/launcher/emergency", {})
+    if not st.get("active"):
+        estop_handled = None
+        return False
+    since = st.get("since") or "?"
+    if since != estop_handled:
+        r = run_sh("pause-all", "--runner", timeout=120)
+        log("EMERGENCY STOP (%s):" % mask(st.get("reason", "")), mask((r.stdout or "") + (r.stderr or "")).strip()[-400:])
+        for req, info in list(active.items()):
+            report(req, "paused", info["run"], "paused by the emergency stop")
+        if r.returncode == 0:
+            estop_handled = since
+    return True
+
+
 def resume():
     """After a restart: pick up the runs that are still live, restart their install helper."""
     try:
@@ -277,6 +298,10 @@ def main():
     resume()
     while True:
         try:
+            if check_estop():
+                watch()
+                time.sleep(POLL)
+                continue
             job = call("/api/launcher/claim", {})
             if job.get("action") == "start":
                 start(job)

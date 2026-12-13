@@ -26,6 +26,7 @@ import (
 	"github.com/SREsAreHumanToo/ARTEX-CC/api"
 	"github.com/SREsAreHumanToo/ARTEX-CC/config"
 	"github.com/SREsAreHumanToo/ARTEX-CC/egress"
+	"github.com/SREsAreHumanToo/ARTEX-CC/estop"
 	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
 	"github.com/SREsAreHumanToo/ARTEX-CC/identity"
 	"github.com/SREsAreHumanToo/ARTEX-CC/mcpserver"
@@ -61,6 +62,8 @@ func main() {
 		cmdWebInfo(os.Args[2:])
 	case "wrapup":
 		cmdWrapup(os.Args[2:])
+	case "emergency-stop":
+		cmdEmergencyStop(os.Args[2:])
 	case "completion":
 		cmdCompletion(os.Args[2:])
 	case "hook":
@@ -87,6 +90,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  identity    Issue, rotate or inspect client identity tokens")
 	fmt.Fprintln(os.Stderr, "  web-info    Show the web UI URL and how to log in")
 	fmt.Fprintln(os.Stderr, "  wrapup      Send a usage-limit wrap-up signal (for a statusline)")
+	fmt.Fprintln(os.Stderr, "  emergency-stop  on|off|status: halt all target traffic and work at once")
 	fmt.Fprintln(os.Stderr, "  completion  Generate shell completion script")
 	fmt.Fprintln(os.Stderr, "  version     Print version")
 	os.Exit(1)
@@ -483,6 +487,10 @@ func cmdServe(args []string) {
 	}
 	if err := config.PrepareDataDir(*dataDir); err != nil {
 		slog.Warn("failed to restrict data directory permissions", "path", *dataDir, "err", err)
+	}
+	estop.Configure(*dataDir)
+	if st := estop.Current(); st.Active {
+		slog.Warn("EMERGENCY STOP is on: the proxy refuses all target traffic", "reason", st.Reason, "since", st.Since)
 	}
 
 	s, err := store.Open(ctx, dsn)

@@ -39,6 +39,8 @@ import (
 	"time"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
+
+	"github.com/SREsAreHumanToo/ARTEX-CC/estop"
 )
 
 const (
@@ -392,6 +394,9 @@ func (a *API) handleLaunchCreate(w http.ResponseWriter, r *http.Request) {
 
 // createLaunch checks and queues a run; on error it returns the HTTP status to answer with.
 func (a *API) createLaunch(ctx context.Context, b launchInput) (*LaunchRequest, int, error) {
+	if st := estop.Current(); st.Active {
+		return nil, http.StatusConflict, fmt.Errorf("the emergency stop is on; turn it off before starting a run")
+	}
 	if a.launch.token == "" {
 		return nil, http.StatusConflict, errors.New("the launcher is not set up (ARTEX_LAUNCHER_TOKEN missing)")
 	}
@@ -470,6 +475,10 @@ func (a *API) handleLaunchPauseResume(want string) http.HandlerFunc {
 		q := a.launch.reqs[r.PathValue("id")]
 		if q == nil {
 			writeError(w, http.StatusNotFound, "no such run request")
+			return
+		}
+		if want == "resume" && estop.Active() {
+			writeError(w, http.StatusConflict, "the emergency stop is on; turn it off before resuming a run")
 			return
 		}
 		if want == "pause" && q.Status != "running" || want == "resume" && q.Status != "paused" {

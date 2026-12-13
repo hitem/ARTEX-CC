@@ -5,6 +5,7 @@ import { Separator } from '../ui/separator'
 import { Kbd } from '../ui/kbd'
 import { usePreferences, type ThemeMode } from '../../stores/preferences'
 import { EngagementPicker } from '../EngagementPicker'
+import { EmergencyStopButton } from '../EmergencyStop'
 
 const nextTheme: Record<ThemeMode, ThemeMode> = { light: 'dark', dark: 'system', system: 'light' }
 const themeIcon = { light: Sun, dark: Moon, system: Monitor }
@@ -39,6 +40,8 @@ export function Header({ onToggleSidebar, onOpenPalette }: HeaderProps) {
         </Button>
       </div>
       <div className="flex items-center gap-2">
+        {/* fork: emergency stop (components/EmergencyStop.tsx) */}
+        <EmergencyStopButton />
         {/* fork: guided start of a new engagement (pages/NewEngagement.tsx) */}
         <Link
           to="/engagements/new"
