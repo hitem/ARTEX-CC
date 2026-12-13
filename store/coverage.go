@@ -321,5 +321,11 @@ func (s *Store) ListCoverageGaps(ctx context.Context, taskID int64, explorationI
 		gaps.UnenrichedServices = append(gaps.UnenrichedServices, assetToTools(a))
 	}
 
+	if cc, err := s.ClassCoverage(ctx, taskID, explorationID, DefaultClassGapsList); err != nil {
+		gaps.ClassGapsError = err.Error()
+	} else if cc.AssetsTotal > 0 {
+		gaps.ClassGaps = cc
+	}
+
 	return gaps, nil
 }

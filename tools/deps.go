@@ -298,6 +298,7 @@ type Overview struct {
 	FindingList       []map[string]any `json:"finding_list,omitempty"`
 	RecentFacts       []map[string]any `json:"recent_facts,omitempty"`
 	Coverage          map[string]any   `json:"coverage,omitempty"`
+	ClassGaps         *ClassCoverage   `json:"class_gaps,omitempty"`
 	Credentials       []map[string]any `json:"task_credentials,omitempty"`
 	ChangesCursor     string           `json:"changes_cursor,omitempty"`
 
@@ -499,6 +500,38 @@ type CoverageGaps struct {
 	UnresolvedIntents  []Node  `json:"unresolved_intents"`
 	UnprovenGoals      []Node  `json:"unproven_goals"`
 	UnenrichedServices []Asset `json:"unenriched_services"`
+	// ClassGaps is the per-asset problem-area grid (auth, access control,
+	// injection, ...): which areas no record names yet for each host.
+	ClassGaps      *ClassCoverage `json:"class_gaps,omitempty"`
+	ClassGapsError string         `json:"class_gaps_error,omitempty"`
+}
+
+// ClassDimension is one problem area across the engagement's assets.
+type ClassDimension struct {
+	Key        string `json:"key"`
+	Label      string `json:"label"`
+	Applicable int    `json:"applicable"`
+	Tested     int    `json:"tested"`
+}
+
+// AssetClassGaps is one asset's problem-area ledger.
+type AssetClassGaps struct {
+	AssetID int64    `json:"asset_id"`
+	Label   string   `json:"label"`
+	Type    string   `json:"type"`
+	Tested  []string `json:"tested"`
+	Missing []string `json:"missing"`
+}
+
+// ClassCoverage is the per-asset problem-area grid of an engagement. Missing
+// areas mean "no record names it yet", never "vulnerable".
+type ClassCoverage struct {
+	Dimensions     []ClassDimension `json:"dimensions"`
+	Assets         []AssetClassGaps `json:"assets_with_gaps"`
+	AssetsTotal    int              `json:"assets_total"`
+	AssetsWithGaps int              `json:"assets_with_gaps_total"`
+	Truncated      bool             `json:"truncated,omitempty"`
+	Note           string           `json:"note"`
 }
 
 // EngagementSummary is a lightweight view of an engagement for list endpoints.

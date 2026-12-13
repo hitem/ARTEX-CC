@@ -325,7 +325,9 @@ func makeListCoverageGaps(store Store, taskID, explorationID int64) Tool {
 		Name:     "list_coverage_gaps",
 		Category: CategoryEngagement,
 		Description: "Identify testing gaps in the current engagement: assets never targeted by an intent, " +
-			"intents with no recorded facts, goals not yet proven, and service ports discovered but not enriched.",
+			"intents with no recorded facts, goals not yet proven, service ports discovered but not enriched, " +
+			"and class_gaps: per in-scope host, the problem areas (auth, authz, injection, xss, ssrf, files, logic, " +
+			"exposure, service) that no coverage entry, fact or finding names yet. A missing area means 'not recorded', not 'vulnerable'.",
 		ReadOnly: true,
 		Schema:   obj(map[string]any{}),
 		Run: func(ctx context.Context, _ json.RawMessage) (Result, error) {

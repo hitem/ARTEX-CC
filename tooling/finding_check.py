@@ -70,6 +70,19 @@ def main():
     if open_intents:
         checks.append(f"open/running intents {open_intents}: complete_intent or cancel_intent them")
 
+    # Per-host problem areas nothing names yet (older artex builds have no class_gaps: skip quietly).
+    cg = (artex(task, "list_coverage_gaps") or {}).get("class_gaps") or {}
+    rows = cg.get("assets_with_gaps") or []
+    if rows:
+        shown = rows[:10]
+        checks.append(f"{cg.get('assets_with_gaps_total', len(rows))} of {cg.get('assets_total', '?')} hosts have problem "
+                      "areas no coverage entry, fact or finding names (record a test or not_applicable, or say why "
+                      "in the report):")
+        for r in shown:
+            checks.append(f"  asset {r['asset_id']} {r['label']}: not recorded: {', '.join(r['missing'])}")
+        if len(rows) > len(shown):
+            checks.append(f"  ... and {len(rows) - len(shown)} more (list_coverage_gaps)")
+
     if report:
         body = open(report, encoding="utf-8-sig").read()
         ids = {f["id"] for f in findings}

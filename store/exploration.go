@@ -691,6 +691,15 @@ func (s *Store) GraphOverview(ctx context.Context, explorationID int64) (*tools.
 		ov.UnownedTargetChanges = tools.NewUnownedWarning(unrestored)
 	}
 
+	// Per-asset problem-area gaps; a failure here must not hide the overview.
+	if taskID > 0 {
+		if cc, err := s.ClassCoverage(ctx, taskID, explorationID, OverviewClassGaps); err != nil {
+			ov.Coverage["class_gaps_error"] = err.Error()
+		} else if cc.AssetsTotal > 0 {
+			ov.ClassGaps = cc
+		}
+	}
+
 	return ov, nil
 }
 
