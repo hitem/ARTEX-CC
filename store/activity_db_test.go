@@ -14,9 +14,12 @@ func TestLogActivity(t *testing.T) {
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
 
+	expectChainHead(mock, 10, "")
 	mock.ExpectQuery("INSERT INTO activity").
-		WithArgs(int64(10), int64(5), "worker1", "tool_call", "nmap", false, "ran nmap", "detail text").
+		WithArgs(int64(10), int64(5), "worker1", "tool_call", "nmap", false, "ran nmap", "detail text",
+			sqlmock.AnyArg(), "", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(42)))
+	mock.ExpectCommit()
 
 	id, err := s.LogActivity(ctx, 10, tools.ActivityEntry{
 		NodeID:  5,
@@ -43,9 +46,11 @@ func TestLogActivityZeroNodeID(t *testing.T) {
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
 
+	expectChainHead(mock, 10, "abc")
 	mock.ExpectQuery("INSERT INTO activity").
-		WithArgs(int64(10), int64(0), "w", "k", "t", false, "s", "d").
+		WithArgs(int64(10), int64(0), "w", "k", "t", false, "s", "d", sqlmock.AnyArg(), "abc", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(1)))
+	mock.ExpectCommit()
 
 	id, err := s.LogActivity(ctx, 10, tools.ActivityEntry{
 		Worker:  "w",
@@ -163,4 +168,16 @@ func TestFindingSeverities(t *testing.T) {
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unmet expectations: %v", err)
 	}
+}
+
+// expectChainHead mocks the start of a chained activity insert: transaction, lock, previous hash.
+func expectChainHead(mock sqlmock.Sqlmock, explorationID int64, prev string) {
+	mock.ExpectBegin()
+	mock.ExpectExec("pg_advisory_xact_lock").WithArgs(activityLockClass, int32(explorationID)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	rows := sqlmock.NewRows([]string{"row_hash"})
+	if prev != "" {
+		rows.AddRow(prev)
+	}
+	mock.ExpectQuery("SELECT row_hash FROM activity").WithArgs(explorationID).WillReturnRows(rows)
 }

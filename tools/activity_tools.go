@@ -11,6 +11,43 @@ import (
 func RegisterActivityTools(reg *Registry, store Store, explorationID int64) {
 	reg.Register(makeListActivity(store, explorationID))
 	reg.Register(makeLogActivity(store, explorationID))
+	if v, ok := store.(ActivityVerifier); ok {
+		reg.Register(makeVerifyActivityLog(v, explorationID))
+	}
+}
+
+// makeVerifyActivityLog checks the engagement's tamper-evident activity log (fork addition).
+func makeVerifyActivityLog(v ActivityVerifier, explorationID int64) Tool {
+	return Tool{
+		Name:     "verify_activity_log",
+		Category: CategoryActivity,
+		Description: "Check that this engagement's activity log was not edited or cut: every row carries a hash of itself " +
+			"and of the row before it. Returns ok, the number of rows, legacy_rows (from before the chain), head_hash, and the " +
+			"first broken row with the problem. Pass expect_head (a head_hash saved earlier, e.g. in a snapshot) to also " +
+			"detect a rebuilt history.",
+		ReadOnly: true,
+		Schema: obj(map[string]any{
+			"expect_head": str("optional: a head_hash recorded earlier that must still be part of the chain"),
+		}),
+		Run: func(ctx context.Context, in json.RawMessage) (Result, error) {
+			var a struct {
+				ExpectHead string `json:"expect_head"`
+			}
+			if len(in) > 0 {
+				if err := json.Unmarshal(in, &a); err != nil {
+					return errResult("invalid input: " + err.Error()), nil
+				}
+			}
+			if explorationID <= 0 {
+				return errResult("verify_activity_log requires an active engagement"), nil
+			}
+			rep, err := v.VerifyActivityChain(ctx, explorationID, strings.TrimSpace(a.ExpectHead))
+			if err != nil {
+				return errResult(err.Error()), nil
+			}
+			return jsonResult(rep)
+		},
+	}
 }
 
 func makeListActivity(store Store, explorationID int64) Tool {

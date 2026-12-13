@@ -101,10 +101,7 @@ func (s *Store) CompleteEngagement(ctx context.Context, taskID int64, summary st
 	}
 
 	if summary != "" {
-		_, _ = s.ExecContext(ctx, `
-			INSERT INTO activity (exploration_id, kind, summary)
-			VALUES ($1, 'engagement_complete', $2)`,
-			t.ExplorationID, summary)
+		_, _ = s.insertChainedActivity(ctx, t.ExplorationID, 0, "", "engagement_complete", "", false, summary, "")
 	}
 
 	return nil

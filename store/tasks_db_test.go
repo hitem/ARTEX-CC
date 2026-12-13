@@ -136,9 +136,12 @@ func TestCompleteEngagement_Success(t *testing.T) {
 		WithArgs(int64(10)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	mock.ExpectExec("INSERT INTO activity").
-		WithArgs(int64(10), "done summary").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectChainHead(mock, 10, "")
+	mock.ExpectQuery("INSERT INTO activity").
+		WithArgs(int64(10), int64(0), "", "engagement_complete", "", false, "done summary", "",
+			sqlmock.AnyArg(), "", sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(1)))
+	mock.ExpectCommit()
 
 	if err := s.CompleteEngagement(ctx, 1, "done summary"); err != nil {
 		t.Fatalf("CompleteEngagement: %v", err)

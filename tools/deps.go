@@ -494,6 +494,25 @@ type CoverageEntry struct {
 	IntentID int64  `json:"intent_id,omitempty"`
 }
 
+// ActivityChainReport is the result of verifying an engagement's tamper-evident activity log.
+type ActivityChainReport struct {
+	ExplorationID int64  `json:"exploration_id"`
+	OK            bool   `json:"ok"`
+	Rows          int    `json:"rows"`
+	Chained       int    `json:"chained"`
+	Legacy        int    `json:"legacy_rows"` // before the chain began (written by an older ARTEX)
+	HeadID        int64  `json:"head_id,omitempty"`
+	HeadHash      string `json:"head_hash,omitempty"`
+	BrokenAt      int64  `json:"broken_at,omitempty"`
+	Problem       string `json:"problem,omitempty"`
+	Note          string `json:"note"`
+}
+
+// ActivityVerifier is implemented by stores with a hash-chained activity log (optional).
+type ActivityVerifier interface {
+	VerifyActivityChain(ctx context.Context, explorationID int64, expectHead string) (*ActivityChainReport, error)
+}
+
 // CoverageGaps summarizes what hasn't been tested or recorded in the engagement.
 type CoverageGaps struct {
 	UntargetedAssets   []Asset `json:"untargeted_assets"`

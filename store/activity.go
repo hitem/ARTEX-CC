@@ -10,21 +10,8 @@ import (
 )
 
 func (s *Store) LogActivity(ctx context.Context, explorationID int64, entry tools.ActivityEntry) (int64, error) {
-	var id int64
-	err := s.QueryRowContext(ctx, `
-		INSERT INTO activity (exploration_id, node_id, worker, kind, tool, is_error, summary, detail)
-		VALUES ($1, NULLIF($2, 0), $3, $4, $5, $6, $7, $8)
-		RETURNING id`,
-		explorationID,
-		entry.NodeID,
-		entry.Worker,
-		entry.Kind,
-		entry.Tool,
-		entry.IsError,
-		entry.Summary,
-		entry.Detail,
-	).Scan(&id)
-	return id, err
+	return s.insertChainedActivity(ctx, explorationID, entry.NodeID, entry.Worker, entry.Kind, entry.Tool,
+		entry.IsError, entry.Summary, entry.Detail)
 }
 
 func (s *Store) ListActivity(ctx context.Context, explorationID int64, filter tools.ActivityFilter) ([]tools.Activity, error) {
