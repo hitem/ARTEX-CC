@@ -9,16 +9,20 @@ package traffic
 // nothing) or a line of the infrastructure allow list (ARTEX_SCOPE_ALLOW_FILE, default
 // <data>/tooling/scope-allow.txt): exact host names or "*.suffix", for services that are not
 // targets (the egress health check, passive recon sources, out-of-band interaction servers).
+// A line may end with "until=YYYY-MM-DD": the entry stops counting after that day (UTC).
 // The private-destination guard (destguard.go) still applies to allow-listed hosts.
 
 import (
 	"bufio"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/SREsAreHumanToo/ARTEX-CC/privnet"
 )
 
 // ErrOutOfScope marks a target the scope guard refused.
@@ -35,11 +39,17 @@ type scopeGuard struct {
 	mu        sync.RWMutex
 	active    func() int64
 	check     ScopeChecker
-	allow     []string // exact host names and ".suffix" entries
+	allow     []allowEntry // exact host names and ".suffix" entries
 	allowMod  time.Time
 	allowSeen time.Time
 
 	cache sync.Map // "taskID|host" -> scopeVerdict
+}
+
+// allowEntry is one line of the infrastructure allow list.
+type allowEntry struct {
+	name  string    // exact host or ".suffix"
+	until time.Time // zero = no end date
 }
 
 type scopeVerdict struct {
@@ -99,15 +109,19 @@ func (g *scopeGuard) reloadAllow() {
 		return
 	}
 	defer f.Close()
-	var list []string
+	var list []allowEntry
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		line := strings.ToLower(strings.TrimSpace(strings.SplitN(sc.Text(), "#", 2)[0]))
+		line, until, err := privnet.ParseUntil(strings.ToLower(strings.TrimSpace(strings.SplitN(sc.Text(), "#", 2)[0])))
+		if err != nil {
+			slog.Warn("scope allow list line ignored", "file", g.allowFile, "entry", line, "err", err)
+			continue
+		}
 		line = strings.TrimSuffix(line, ".")
 		if line == "" || strings.ContainsAny(line, " /:") {
 			continue
 		}
-		list = append(list, strings.TrimPrefix(line, "*")) // "*.example.com" -> ".example.com"
+		list = append(list, allowEntry{strings.TrimPrefix(line, "*"), until}) // "*.example.com" -> ".example.com"
 	}
 	g.allow, g.allowMod = list, st.ModTime()
 }
@@ -116,8 +130,12 @@ func (g *scopeGuard) allowed(host string) bool {
 	g.reloadAllow()
 	g.mu.RLock()
 	defer g.mu.RUnlock()
+	now := time.Now()
 	for _, a := range g.allow {
-		if host == a || (strings.HasPrefix(a, ".") && strings.HasSuffix(host, a)) {
+		if host == a.name || (strings.HasPrefix(a.name, ".") && strings.HasSuffix(host, a.name)) {
+			if !privnet.Live(a.name, a.until, now) {
+				continue
+			}
 			return true
 		}
 	}

@@ -66,3 +66,4 @@ egress.conf
 
 # Local add-ons (redcat from your own fork: tooling/redcat/sync.sh); never pushed
 /addons/
+tooling/.artex-session
