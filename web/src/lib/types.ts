@@ -194,9 +194,6 @@ export interface TrafficPage {
 export interface TrafficDetail extends TrafficExchange {
   request: string
   response: string
-  /** Fork: the recorded method and full URL (for copy as curl). */
-  method?: string
-  url?: string
 }
 
 export interface CoverageEntry {
