@@ -144,9 +144,9 @@ func TestDeleteAllClearsPendingTextOfReplacedExchange(t *testing.T) {
 	tr.ftsq.close()
 	var pending, exchanges int
 	for range 5 {
-		recordScript(tr, "/login", []byte("password=hunter2-replaced"))
+		recordScript(tr, "/login", []byte("password=hunter2-replaced")) // leakcheck:allow (test fixture)
 		tr.seq.Add(-1)
-		recordScript(tr, "/login", []byte("password=hunter2-replacement"))
+		recordScript(tr, "/login", []byte("password=hunter2-replacement")) // leakcheck:allow (test fixture)
 		if err := tr.db.QueryRow(`SELECT count(*) FROM ex_fts_pending`).Scan(&pending); err != nil {
 			t.Fatal(err)
 		}

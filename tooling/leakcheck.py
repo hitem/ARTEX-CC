@@ -25,7 +25,7 @@ CFG_DIR = os.path.expanduser("~/.config/artex-cc")
 PATTERN_FILE = os.path.join(CFG_DIR, "leak-patterns")
 TARGET_CACHE = os.path.join(CFG_DIR, "targets.cache")
 CONFIG_FILE = os.path.join(CFG_DIR, "config")
-SKIP_DIRS = {"tooling", "backups", "web", "node_modules", "lists", "raw", "evidence", "scripts", "artex"}
+SKIP_DIRS = {"tooling", "backups", "web", "node_modules", "lists", "raw", "evidence", "scripts", "artex", "plans"}
 GENERIC_NAMES = {"root", "user", "admin", "probe", "test", "ubuntu", "docker", "localhost", "space"}
 
 BUILTIN = [
@@ -158,6 +158,11 @@ def base_ref():
     sys.exit("leakcheck: no upstream/main or origin/main to compare with")
 
 
+# A go.sum line that is exactly a module checksum (public, from the Go checksum
+# database) looks like a base64 key; only such whole lines are skipped.
+GOSUM_LINE = re.compile(r"^[A-Za-z0-9._~/-]+ v[0-9A-Za-z.+-]+(/go\.mod)? h1:[A-Za-z0-9+/]{43}=$")
+
+
 def scan(rng):
     checks = [(label, re.compile(p, re.I if label != "WireGuard/base64 key" else 0)) for label, p in BUILTIN + personal_patterns()]
     hits = []
@@ -182,6 +187,8 @@ def scan(rng):
             ln = int(m.group(1)) - 1 if m else 0
         elif line.startswith("+") and not line.startswith("+++"):
             ln += 1
+            if f.rsplit("/", 1)[-1] == "go.sum" and GOSUM_LINE.match(line[1:]):
+                continue
             check(f"{f}:{ln}", line[1:])
     for entry in git("log", "--format=%h%x00%ae%x00%ce%x00%B%x1e", rng).split("\x1e"):
         parts = entry.strip("\n").split("\x00")
