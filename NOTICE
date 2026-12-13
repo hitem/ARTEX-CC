@@ -31,6 +31,11 @@ modified by SREsAreHumanToo starting 2026-11-21:
   web/src/components/AuthShell.tsx
   web/src/index.css
 
+The "Scanning with nuclei" and "Finding evidence" sections of the
+orchestration guide in mcpserver/server.go, and the matching parts of the
+ingest_scanner_output, report_finding and bind_finding_traffic descriptions in
+tools/, follow upstream ARTEX-CC commit 39bde91, adapted to this fork's rules.
+
 The rest of the program is original work by SREsAreHumanToo. As part of this
 combined work it is distributed under the same license.
 

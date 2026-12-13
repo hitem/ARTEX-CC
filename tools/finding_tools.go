@@ -21,6 +21,8 @@ func makeReportFinding(store Store, taskID, explorationID int64) Tool {
 		Name:     "report_finding",
 		Category: CategoryFindings,
 		Description: "Record a confirmed finding, with evidence providing verifiable proof such as command output and logs. " +
+			"Report only an issue you reproduced, not a bare scanner match or version banner. Quote evidence exactly as recorded, never paraphrased, " +
+			"and never invent traffic ids, quotes, versions or output. " +
 			"Pass the current intent_id when in a task context; it also renews your claim on that intent (pass owner too if you claimed with one). " +
 			"After reporting, the coordinator sees this in graph_overview and can use it as evidence for prove_goal.\n" +
 			"Before reporting, especially when other agents work the same engagement, call list_findings (or list_changes) and check for " +
@@ -170,7 +172,9 @@ func makeBindFindingTraffic(store Store, snapshotExists func(id string) (bool, e
 		Name:     "bind_finding_traffic",
 		Category: CategoryFindings,
 		Description: "Link a traffic exchange (snapshot) to a finding as evidence. " +
-			"Use traffic_search to find the snapshot_id, then bind it here with a role describing how it supports the finding.",
+			"Use traffic_search to find the snapshot_id, read it with traffic_get, then bind it here with a role describing how it supports the finding: " +
+			"proof for the exchange that demonstrates the issue, verification for a repeat of it, baseline for the normal behavior it differs from, supporting for context. " +
+			"An id that was never recorded is refused, but whether the exchange shows the issue is for you to check.",
 		Schema: obj(map[string]any{
 			"finding_id":  intp("finding id"),
 			"snapshot_id": str("traffic snapshot id from traffic_search/traffic_get"),
