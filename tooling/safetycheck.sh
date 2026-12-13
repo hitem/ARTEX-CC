@@ -59,6 +59,7 @@ fi
 
 # 2. proxy: outside the engagement's scope
 h="$(blocked_header "http://$NOWHERE/")"
+SCOPE_ANSWER="$h"   # the normal answer, which must come back after an emergency-stop drill
 case "$h" in
   out-of-scope) pass "proxy refuses a host outside the engagement's scope ($h)" ;;
   emergency-stop) warn "the emergency stop is on, so the scope check could not be seen (artex-cc emergency-stop status)" ;;
@@ -68,22 +69,52 @@ case "$h" in
   *) fail "unexpected answer for $NOWHERE: $h" ;;
 esac
 
-# 3. emergency stop (optional: halts all target traffic for a few seconds)
+# 3. emergency stop (optional: halts all target traffic for a few seconds), in two steps so they
+#    do not race: (a) with the launcher held still, the proxy must refuse everything; (b) with the
+#    launcher running, it must pause the shared runner (the drill resumes it; run boxes it paused
+#    stay paused, by design).
+LAUNCHER=artex-cc-launcher-1
+estop() { docker exec "$ARTEX" artex-cc emergency-stop "$@" >/dev/null 2>&1; }
 if [ "$ESTOP" = 1 ]; then
+  launcher_up=0; running "$LAUNCHER" && launcher_up=1
   if docker exec "$ARTEX" artex-cc emergency-stop status 2>/dev/null | grep -q ON; then
     warn "the emergency stop is already on; not touching it"
-  elif docker exec "$ARTEX" artex-cc emergency-stop on --reason "safetycheck drill" >/dev/null 2>&1; then
-    sleep 2
+  elif ! docker exec "$ARTEX" artex-cc emergency-stop status >/dev/null 2>&1; then
+    fail "artex-cc emergency-stop is missing (artex older than this check?)"
+  else
+    # (a) proxy
+    [ "$launcher_up" = 1 ] && docker pause "$LAUNCHER" >/dev/null
+    estop on --reason "safetycheck drill"
+    sleep 1.5
     h="$(blocked_header "http://$NOWHERE/")"
-    docker exec "$ARTEX" artex-cc emergency-stop off >/dev/null 2>&1 || fail "could not lift the emergency stop: run artex-cc emergency-stop off"
+    estop off || fail "could not lift the emergency stop: run artex-cc emergency-stop off"
+    if [ "$launcher_up" = 1 ]; then
+      docker unpause "$LAUNCHER" >/dev/null
+      # a poll the launcher had in flight may still act on the stop: give it time, then undo it
+      sleep 5
+      [ "$(docker inspect -f '{{.State.Paused}}' "$RUNNER" 2>/dev/null)" = true ] && docker unpause "$RUNNER" >/dev/null
+    fi
     if [ "$h" = emergency-stop ]; then pass "emergency stop makes the proxy refuse everything"
     else fail "emergency stop on, but the proxy answered '${h:-nothing}'"; fi
     sleep 2
     h2="$(blocked_header "http://$NOWHERE/")"
-    if [ "$h2" != emergency-stop ]; then pass "lifting the emergency stop restores normal answers (${h2:-none})"
-    else fail "the emergency stop still blocks after it was lifted"; fi
-  else
-    fail "artex-cc emergency-stop is missing (artex older than this check?)"
+    if [ "$h2" = "$SCOPE_ANSWER" ]; then pass "lifting the emergency stop restores the normal answer (${h2:-none})"
+    else fail "after lifting the emergency stop the proxy answered '${h2:-nothing}', expected '${SCOPE_ANSWER:-nothing}'"; fi
+    # (b) launcher
+    if [ "$launcher_up" = 1 ]; then
+      estop on --reason "safetycheck drill (launcher)"
+      paused=0
+      for _ in $(seq 1 15); do
+        [ "$(docker inspect -f '{{.State.Paused}}' "$RUNNER" 2>/dev/null)" = true ] && { paused=1; break; }
+        sleep 1
+      done
+      estop off || fail "could not lift the emergency stop: run artex-cc emergency-stop off"
+      [ "$paused" = 1 ] && docker unpause "$RUNNER" >/dev/null 2>&1
+      if [ "$paused" = 1 ]; then pass "the launcher paused the shared runner on the stop (resumed again)"
+      else fail "the launcher did not pause the shared runner within 15 s"; fi
+    else
+      warn "launcher not running: nothing pauses the run boxes on a stop"
+    fi
   fi
 fi
 
