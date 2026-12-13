@@ -190,7 +190,7 @@ func TestTrafficMessagesMessageTotalExcludesLimitMarker(t *testing.T) {
 		}
 	}
 	reg := NewRegistry()
-	RegisterTrafficTools(reg, tr, &mockStore{}, 1, 1, nil)
+	RegisterTrafficTools(reg, tr, &mockStore{}, 1, 1)
 	tool, _ := reg.Lookup("traffic_messages")
 
 	r, err := tool.Run(context.Background(), json.RawMessage(`{"id": "ws-1"}`))

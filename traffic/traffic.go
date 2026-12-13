@@ -1627,7 +1627,11 @@ func (t *Traffic) Exists(id string) (bool, error) {
 
 // Meta returns the metadata row of one exchange, without its bodies.
 func (t *Traffic) Meta(id string) (ExchangeMeta, error) {
-	return scanMeta(t.db.QueryRow(`SELECT `+metaColumns+` FROM exchanges WHERE id=?`, id))
+	var m ExchangeMeta
+	err := t.db.QueryRow(`SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path,`+rewrittenExistsSQL+
+		` FROM exchanges WHERE id=?`, id).
+		Scan(&m.ID, &m.TS, &m.Host, &m.Method, &m.URLTemplate, &m.URL, &m.Status, &m.ContentType, &m.RespLen, &m.Path, &m.Rewritten)
+	return m, err
 }
 
 // Get returns the full request/response text of one exchange. Bodies come from
