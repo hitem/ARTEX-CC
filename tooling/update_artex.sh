@@ -21,6 +21,7 @@
 #               NO_BUILD=1 rebase + test only, no backup or rebuild
 #               FORCE=1    rebuild even if scans are running in the container
 #               BACKUP_DIR=<dir>  where the database dump goes (default ~/artex-backups)
+#               ORIGIN_OK=1 continue although your fork has commits this clone did not push
 #
 # Remotes: origin = your fork, upstream = github.com/SREsAreHumanToo/ARTEX-CC
 # (install-workspace.sh adds upstream). The MCP token lives in the untracked .env.
@@ -32,6 +33,23 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "[!] uncommitted changes in $REPO, commit or stash them first"; exit 1
+fi
+
+# Your fork on GitHub should only hold what you pushed from here. A stolen GitHub token can
+# push straight to it (AI-Hulud did this to ~400 repositories), so stop on unknown commits.
+echo "[*] checking your fork (origin) for commits this clone did not push"
+if git fetch -q origin 2>/dev/null && git rev-parse -q --verify "origin/$BRANCH" >/dev/null; then
+  ext=$(git log --cherry-pick --right-only --no-merges --format=%h "HEAD...origin/$BRANCH" | wc -l)
+  if [ "$ext" -gt 0 ]; then
+    echo "[!] origin/$BRANCH has $ext commit(s) that are not in this clone:"
+    git log --cherry-pick --right-only --no-merges --format='      %h %ad %an: %s' --date=short "HEAD...origin/$BRANCH"
+    python3 -I tooling/autorun_check.py "$(git merge-base HEAD "origin/$BRANCH")" "origin/$BRANCH" | sed 's/^/      /' || true
+    echo "    If you did not push these, do not pull them: ask Claude to check them (possible stolen token)."
+    echo "    If they are yours (e.g. merged on GitHub): ORIGIN_OK=1 bash tooling/update_artex.sh"
+    [ "${ORIGIN_OK:-0}" = 1 ] || exit 1
+  fi
+else
+  echo "    [!] could not fetch origin (offline?): not checked"
 fi
 
 echo "[*] fetching upstream"

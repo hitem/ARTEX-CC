@@ -7,7 +7,8 @@
 # Prints a Markdown report: the commits, every changed file, the risky ones, new dependencies,
 # new outbound hosts, text aimed at AI agents, long encoded blobs, and HARD ALARMS (Docker
 # privilege/mount/network/port changes, downloads piped into a shell, changes to this fork's
-# own guard scripts). Exit code: 0 = no hard alarms, 2 = hard alarms (the update stops unless
+# own guard scripts, files that agents/editors/CI run by themselves and known worm
+# indicators: tooling/autorun_check.py). Exit code: 0 = no hard alarms, 2 = hard alarms (the update stops unless
 # they are explained and accepted).
 set -euo pipefail
 T="$(git rev-parse --verify "${1:?usage: upstream_review.sh <commit>}^{commit}")"
@@ -49,12 +50,20 @@ for f in $(git diff --name-only "$BASE" "$T" | grep -E '(^|/)(Dockerfile[^/]*|do
   added "$f" | grep -nE '(curl|wget)[^|]*\|[[:space:]]*(ba|z)?sh|ADD[[:space:]]+https?://|chmod[[:space:]]+[0-7]*[4-7][0-7]{3}|chmod[[:space:]]+[ug]\+s|--privileged|nc[[:space:]]+-e|/dev/tcp/' \
     | while IFS= read -r l; do alarm "\`$f\`: download piped into a shell, setuid or reverse-shell pattern: \`${l#*:}\`"; done
 done
-GUARDS='^(tooling/(leakcheck\.py|leaktest\.py|update_artex\.sh|upstream_review\.sh)|install-workspace\.sh|workspace/AGENTS\.md\.template)$'
+GUARDS='^(tooling/(leakcheck\.py|leaktest\.py|update_artex\.sh|upstream_review\.sh|autorun_check\.py)|install-workspace\.sh|workspace/AGENTS\.md\.template)$'
 git diff --name-only "$BASE" "$T" | grep -E "$GUARDS" | while IFS= read -r f; do
   alarm "\`$f\` is one of this fork's own guard/install files and upstream changed it"
 done
+# Agent/editor/CI files that run code by themselves, big bundled scripts, worm indicators
+# (AI-Hulud plants agent settings and a CI step in repositories their owners trust).
+python3 -I tooling/autorun_check.py "$BASE" "$T" | grep -F '**ALARM**' || true
 )
 [ -n "$al" ] && echo "$al" || echo "- none"
+
+echo
+echo "## Agent instruction files changed (read for text aimed at agents)"
+ins=$(python3 -I tooling/autorun_check.py "$BASE" "$T" | grep -F '**check**' || true)
+[ -n "$ins" ] && echo "$ins" || echo "- none"
 
 echo
 echo "## New dependencies"

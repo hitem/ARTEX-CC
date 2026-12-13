@@ -69,6 +69,23 @@ else
   echo "[*] no change since the last sync"
 fi
 
+# Files that agents/editors/CI run by themselves, big bundled scripts, worm indicators.
+# A new copy with any of these is held back until reviewed (ACCEPT_ALARMS=1 after the review).
+HELD=""
+if [ "$OLD" != "$NEW" ]; then
+  if [ -n "$OLD" ]; then ac=(--repo "$DEST" "$OLD" "$NEW"); else ac=(--repo "$DEST" --ioc-only 4b825dc642cb6eb9a060e54bf8d69288fbee4904 "$NEW"); fi
+  set +e; al="$(python3 -I "$REPO/tooling/autorun_check.py" "${ac[@]}")"; rc=$?; set -e
+  if [ "$rc" != 0 ]; then
+    [ -n "${out:-}" ] && { echo; echo "## Autorun check"; echo "$al"; } >> "$out"
+    echo "[!] autorun check (rc $rc):"; echo "$al" | sed 's/^/    /'
+    if [ "${ACCEPT_ALARMS:-0}" != 1 ]; then
+      if [ -z "$OLD" ]; then rm -rf "$DEST"; echo "[!] not installed. After review: ACCEPT_ALARMS=1 bash tooling/redcat/sync.sh"; exit 1; fi
+      "${G[@]}" -C "$DEST" reset -q --hard "$OLD"; "${G[@]}" -C "$DEST" clean -qfdx
+      HELD="$NEW"; NEW="$OLD"
+    fi
+  fi
+fi
+
 python3 -I "$HERE/artexify.py" "$DEST" | tail -1 | sed 's/^/[*] ARTEX adaptation: /'
 python3 -I "$HERE/review.py" "$DEST" "$CHANGES/REVIEW.md" | sed -n '1,2p' | sed 's/^/[*] /'
 
@@ -83,5 +100,9 @@ if grep -q '^ARTEX_REDCAT_DIR=' "$CFG"; then
 else
   printf 'ARTEX_REDCAT_DIR=%s\n' "$DEST" >> "$CFG"
   echo "[*] run boxes mount $DEST (ARTEX_REDCAT_DIR in $CFG)"
+fi
+if [ -n "$HELD" ]; then
+  echo "[!] redcat ${HELD:0:12} held back; still using ${OLD:0:12}. Ask Claude to review the alarms,"
+  echo "    then: ACCEPT_ALARMS=1 bash tooling/redcat/sync.sh"; exit 3
 fi
 echo "[+] redcat ready"

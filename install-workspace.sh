@@ -96,7 +96,7 @@ case "$HOOK" in /*) ;; *) HOOK="$REPO/$HOOK";; esac
 if [ -e "$HOOK" ] && ! grep -q leakcheck "$HOOK"; then
   echo "    [!] $HOOK exists and is not ours; add:  python3 \"$REPO/tooling/leakcheck.py\" --pre-push"
 else
-  printf '#!/bin/sh\n# installed by install-workspace.sh: personal data (leakcheck) and secrets (leaktest)\npython3 "%s/tooling/leakcheck.py" --pre-push || exit 1\nexec python3 -I "%s/tooling/leaktest.py" --fork\n' "$REPO" "$REPO" > "$HOOK"
+  printf '#!/bin/sh\n# installed by install-workspace.sh: personal data (leakcheck), files that run by themselves\n# (autorun_check) and secrets (leaktest)\nin=$(cat)\nprintf "%%s\\n" "$in" | python3 "%s/tooling/leakcheck.py" --pre-push || exit 1\nprintf "%%s\\n" "$in" | python3 -I "%s/tooling/autorun_check.py" --pre-push || exit 1\nexec python3 -I "%s/tooling/leaktest.py" --fork\n' "$REPO" "$REPO" "$REPO" > "$HOOK"
   chmod +x "$HOOK"; echo "    hook    installed"
 fi
 git -C "$REPO" remote get-url upstream >/dev/null 2>&1 \

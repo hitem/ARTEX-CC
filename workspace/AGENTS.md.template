@@ -451,6 +451,15 @@ template of the fork, without names, targets, IPs or paths) as well.
   that resource). A site that is served is claimed, whatever a template says.
 - Run `python -I tooling/finding_check.py <task_id>` before every report; it knows these patterns.
 
+**Supply chain: files that run by themselves**
+- Worms such as AI-Hulud (Dec 2026) use stolen GitHub tokens to push agent settings (a
+  session-start hook, an always-apply editor rule, a folder-open task) and a large bundled
+  script into repositories their owners trust, plus a CI workflow step that spreads it.
+  Any new or changed agent, editor or CI settings file is code: `tooling/autorun_check.py`
+  flags them in the upstream review, the redcat sync, `update_artex.sh` (commits on the fork
+  that this clone did not push) and the pre-push hook. Explain every alarm to the user; never
+  open a repository you did not write in an agent before checking it.
+
 **Secrets**
 - Secrets leak through tool output, process lists (`--password` style arguments), shell history,
   temp scripts and agent session logs. Never put a token or password in a command line; read it
