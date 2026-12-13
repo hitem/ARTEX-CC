@@ -312,6 +312,8 @@ type Traffic struct {
 	dest *destGuard
 	// scope forwards only hosts in the active engagement's scope (scopeguard.go); nil = off.
 	scope *scopeGuard
+	// flagsReady: the exchange_flags table exists (fork: injection.go)
+	flagsReady atomic.Bool
 	// tags: engagement and run of each exchange (tags.go, fork addition)
 	tags tagState
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
@@ -891,6 +893,7 @@ func (t *Traffic) writeViews(rq requestView, rs responseView, lines []rewrite.Tr
 	// Decode before taking the write lock so concurrent records don't wait on it.
 	reqIdx, reqDecoded := indexBody(rq.header, rq.body)
 	respIdx, respDecoded := indexBody(rs.header, rs.body)
+	injection := ScanInjection(scanTextOf(rs, respIdx, respDecoded)) // fork: injection.go
 	// The write lock covers blob + index writes, so DeleteHost (and its blob GC)
 	// can run under the same lock without racing a concurrent record.
 	t.wmu.Lock()
@@ -963,6 +966,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
 	if err := t.writeTag(tx, id, rq.client); err != nil { // fork: tags.go
 		slog.Warn("failed to tag exchange", "host", host, "err", err)
 	}
+	flag := t.writeFlag(tx, id, host, url, rq.client, now, injection) // fork: injection.go
 
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO exchange_bodies(id,req_head,req_body,req_blob,resp_head,resp_body,resp_blob)
 VALUES(?,?,?,?,?,?,?)`,
@@ -1011,6 +1015,7 @@ VALUES(?,?,?,?,?,?,?)`,
 		return nil
 	}
 	slog.Debug("exchange recorded", "host", host, "method", method, "url", redactedURL(rq.url))
+	announceFlag(flag) // fork: injection.go
 	if fn := t.onExchange.Load(); fn != nil && host != "" {
 		(*fn)(host)
 	}

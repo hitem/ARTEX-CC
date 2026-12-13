@@ -3,6 +3,7 @@ import { Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import { CommandPalette } from './components/CommandPalette'
 import { ConnectionBanner } from './components/ConnectionBanner'
 import { EmergencyStopBanner } from './components/EmergencyStop'
+import { InjectionBanner } from './components/InjectionBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ShortcutsHelp } from './components/ShortcutsHelp'
 import { Sidebar } from './components/Sidebar'
@@ -107,6 +108,7 @@ function MainLayout() {
         {import.meta.env.MODE === 'demo' && <DemoBanner />}
         <Header onToggleSidebar={toggleSidebar} onOpenPalette={() => setShowPalette(true)} />
         <EmergencyStopBanner />
+        <InjectionBanner />
         <main className={cn('flex-1 overflow-y-auto', content_layout === 'centered' && 'mx-auto w-full max-w-screen-2xl')}>
           <ConnectionBanner />
           <ErrorBoundary>

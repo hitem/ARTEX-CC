@@ -11,13 +11,11 @@ import (
 func RegisterActivityTools(reg *Registry, store Store, explorationID int64) {
 	reg.Register(makeListActivity(store, explorationID))
 	reg.Register(makeLogActivity(store, explorationID))
-	if v, ok := store.(ActivityVerifier); ok {
-		reg.Register(makeVerifyActivityLog(v, explorationID))
-	}
+	reg.Register(makeVerifyActivityLog(store, explorationID))
 }
 
 // makeVerifyActivityLog checks the engagement's tamper-evident activity log (fork addition).
-func makeVerifyActivityLog(v ActivityVerifier, explorationID int64) Tool {
+func makeVerifyActivityLog(store Store, explorationID int64) Tool {
 	return Tool{
 		Name:     "verify_activity_log",
 		Category: CategoryActivity,
@@ -37,6 +35,10 @@ func makeVerifyActivityLog(v ActivityVerifier, explorationID int64) Tool {
 				if err := json.Unmarshal(in, &a); err != nil {
 					return errResult("invalid input: " + err.Error()), nil
 				}
+			}
+			v, ok := store.(ActivityVerifier)
+			if !ok {
+				return errResult("this store has no tamper-evident activity log"), nil
 			}
 			if explorationID <= 0 {
 				return errResult("verify_activity_log requires an active engagement"), nil

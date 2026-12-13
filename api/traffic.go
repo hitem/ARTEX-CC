@@ -11,6 +11,24 @@ import (
 func (a *API) registerTrafficRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/traffic", a.handleTraffic)
 	mux.HandleFunc("GET /api/traffic/{id}", a.handleTrafficDetail)
+	mux.HandleFunc("GET /api/traffic/injection-suspects", a.handleInjectionSuspects) // fork: traffic/injection.go
+}
+
+// handleInjectionSuspects lists responses the recording proxy flagged as suspected prompt injection.
+func (a *API) handleInjectionSuspects(w http.ResponseWriter, r *http.Request) {
+	if a.traffic == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"suspects": []any{}})
+		return
+	}
+	flags, err := a.traffic.InjectionSuspects(parseIntParam(r, "limit", 50))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if flags == nil {
+		flags = []traffic.InjectionFlag{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"suspects": flags})
 }
 
 func (a *API) handleTraffic(w http.ResponseWriter, r *http.Request) {

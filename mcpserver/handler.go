@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/estop"
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
+	"github.com/SREsAreHumanToo/ARTEX-CC/traffic"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -47,10 +50,16 @@ func makeHandlerWithNotifier(t tools.Tool, notifier ToolNotifier, wrapup *wrapup
 				return mcp.NewToolResultError(t.Name + " refused: " + estop.Notice(st)), nil
 			}
 			res := runTool(ctx, t, notifier, req)
+			if n := injectionNoticeFor(callerSessionID(ctx)); n != "" {
+				res.Content = append(res.Content, mcp.NewTextContent(n))
+			}
 			res.Content = append(res.Content, mcp.NewTextContent(estop.Notice(st)))
 			return res, nil
 		}
 		res := runTool(ctx, t, notifier, req)
+		if n := injectionNoticeFor(callerSessionID(ctx)); n != "" { // fork: traffic/injection.go
+			res.Content = append(res.Content, mcp.NewTextContent(n))
+		}
 		if changesWrapup(t.Name) {
 			wrapup.invalidate()
 		}
@@ -80,4 +89,29 @@ func runTool(ctx context.Context, t tools.Tool, notifier ToolNotifier, req mcp.C
 		notifier(t.Name, raw)
 	}
 	return mcp.NewToolResultText(result.Content)
+}
+
+// injectionSeen is, per MCP session, the newest injection flag it was warned about (fork addition,
+// traffic/injection.go). A session that appears for the first time hears about flags from the
+// last injectionLookback only.
+var injectionSeen sync.Map // session key -> int64
+
+const injectionLookback = 15 * time.Minute
+
+func injectionNoticeFor(session string) string {
+	var since int64
+	if v, ok := injectionSeen.Load(session); ok {
+		since = v.(int64)
+	} else {
+		all, _ := traffic.InjectionFlagsSince(0)
+		cutoff := time.Now().Add(-injectionLookback)
+		for _, f := range all {
+			if f.At.Before(cutoff) {
+				since = f.Seq
+			}
+		}
+	}
+	flags, last := traffic.InjectionFlagsSince(since)
+	injectionSeen.Store(session, last)
+	return traffic.InjectionNotice(flags)
 }
