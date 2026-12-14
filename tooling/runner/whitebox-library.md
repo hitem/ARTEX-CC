@@ -403,4 +403,6 @@ Findings page: **Disprove selected**). A fresh agent that did not find it attack
 conditions with harmless replays and controls and posts a verdict note: survives (not the same as
 confirmed), refuted or open proof gap. The operator decides; findings are not changed by the run.
 Merge only when component, root defect, sink, data flow, missing control and fix location all
-match; never on class, CVE, endpoint or wording alone.
+match; never on class, CVE, endpoint or wording alone. Type-specific checks for the Disprove run
+(including infrastructure types such as headers, TLS, email, DNS, takeover and scanner template
+hits): `disprove-checks.md` next to this file.

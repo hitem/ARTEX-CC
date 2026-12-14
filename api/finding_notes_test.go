@@ -26,7 +26,7 @@ func TestFocusedRunInstructions(t *testing.T) {
 	}
 	d := disproveInstructions([]*findingBrief{f})
 	for _, want := range []string{"focused task", "Finding #31: Exposed admin panel", "DISPROVE", `kind "disprove"`, "Verdict: survives",
-		"open proof gap", "not a refutation", "Do not resolve, reopen, dismiss", "[... cut"} {
+		"open proof gap", "not a refutation", "Do not resolve, reopen, dismiss", "[... cut", "/opt/runner/disprove-checks.md", "/work/.artex/patterns.md"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("disprove instructions miss %q", want)
 		}
