@@ -172,6 +172,14 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid run id")
 		return
 	}
+	if in.Action == "source" { // fork: source.go; run.sh asks before it starts the box
+		task := in.TaskID
+		if task <= 0 {
+			task, _ = a.activeEngagement()
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"subpath": a.SourceSubpath(task)})
+		return
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	a.runs.mu.Lock()
 	a.loadRunsLocked()

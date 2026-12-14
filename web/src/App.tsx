@@ -36,6 +36,7 @@ const Assets = lazy(() => import('./pages/Assets'))
 const Coverage = lazy(() => import('./pages/Coverage'))
 const Report = lazy(() => import('./pages/Report'))
 const Credentials = lazy(() => import('./pages/Credentials'))
+const Source = lazy(() => import('./pages/Source')) // fork: engagement source code
 const Search = lazy(() => import('./pages/Search'))
 const Chat = lazy(() => import('./pages/Chat'))
 const Agents = lazy(() => import('./pages/Agents'))
@@ -122,6 +123,7 @@ function MainLayout() {
                 <Route path="/assets" element={<RequireEngagement><Assets /></RequireEngagement>} />
                 <Route path="/coverage" element={<RequireEngagement><Coverage /></RequireEngagement>} />
                 <Route path="/credentials" element={<RequireEngagement><Credentials /></RequireEngagement>} />
+                <Route path="/source" element={<RequireEngagement><Source /></RequireEngagement>} />
                 <Route path="/report" element={<RequireEngagement><Report /></RequireEngagement>} />
                 <Route path="/tasks" element={<RequireEngagement><Tasks /></RequireEngagement>} />
                 <Route path="/engagements" element={<Engagements />} />

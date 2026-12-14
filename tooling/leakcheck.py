@@ -8,8 +8,8 @@ commit messages and author/committer emails, for:
   - public IPv4 addresses (private, loopback and documentation ranges are fine)
   - your own names: every artex engagement target (goals, descriptions and scope, read live
     from the local artex database; cached in ~/.config/artex-cc/targets.cache for pushes while
-    artex is stopped, and without either the push is blocked), your workspace folder names,
-    $USER, the Windows user name, hostname, a
+    artex is stopped, and without either the push is blocked), the repositories and archive
+    names of engagement source code, your workspace folder names, $USER, the Windows user name, hostname, a
     non-noreply git email, and every regex in the local pattern file
 
 The local pattern file and the workspace location live OUTSIDE the repo, in
@@ -77,6 +77,7 @@ def artex_targets():
     for m in re.finditer(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?:/\d+)?", out):
         found.add(m.group(0).split("/")[0])      # IP scope entries
     found = {d for d in found if d not in PLACEHOLDER_DOMAINS}
+    found |= source_names()
     try:  # remember them for pushes while artex is stopped (outside the repo, owner-only)
         os.makedirs(CFG_DIR, exist_ok=True)
         fd = os.open(TARGET_CACHE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -85,6 +86,30 @@ def artex_targets():
     except OSError:
         pass
     return found
+
+
+def source_names():
+    """Repositories (owner/name, the owner, longer repo names) and uploaded archive names of every
+    engagement's source code (web UI: Source), read from artex's data volume."""
+    cmd = ["docker", "exec", os.environ.get("ARTEX_CONTAINER", "artex-cc-artex-1"), "sh", "-c",
+           "cat /app/data/sources/*/index.json 2>/dev/null || true"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    names = set()
+    for repo in re.findall(r'"repo":\s*"([^"]{1,300})"', out):
+        names.add(repo)
+        parts = repo.split("/")
+        if len(parts[0]) >= 4 and parts[0].lower() not in GENERIC_NAMES:
+            names.add(parts[0])
+        if len(parts[-1]) >= 6 and parts[-1].lower() not in GENERIC_NAMES:
+            names.add(parts[-1])
+    for up in re.findall(r'"upload":\s*"([^"]{1,200})"', out):
+        stem = re.sub(r"(?i)(\.tar\.gz|\.tgz|\.tar|\.zip)$", "", up)
+        if len(stem) >= 4 and stem.lower() not in GENERIC_NAMES | {"source", "src", "code", "upload"}:
+            names.add(stem)
+    return names
 
 
 def cached_targets(quiet=False):

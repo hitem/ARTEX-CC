@@ -52,6 +52,9 @@ type API struct {
 
 	// runs, activity reports and the overview (runs.go, fork addition)
 	runs runState
+
+	// an engagement's source code (source.go, fork addition)
+	sources sourceState
 }
 
 type Option func(*API)
@@ -60,6 +63,7 @@ func WithDataDir(dir string) Option {
 	return func(a *API) {
 		a.files = NewFileStore(dir)
 		a.workspace = filepath.Join(dir, workspaceDir)
+		a.sources.dir = filepath.Join(dir, sourcesDir)
 	}
 }
 
@@ -154,6 +158,7 @@ func (a *API) Handler() http.Handler {
 		a.registerMCPConfigRoutes(mux)
 		a.registerSkillsRoutes(mux)
 		a.registerWorkspaceRoutes(mux)
+		a.registerSourceRoutes(mux) // fork: source.go
 	}
 	a.registerToolsRoutes(mux)
 	a.registerAuthRoutes(mux)

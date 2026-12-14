@@ -298,6 +298,15 @@ When asked to test a new target (for example "pentest example.com"):
      (`record_fact`), not findings.
 5. Mirror results to `<target-name>/<YYYY-MM-DD>/` in the workspace (`REPORT.md`, `raw/`, `evidence/`, `lists/`, `scripts/`, `artex/` snapshot via `python -I tooling/artex_snapshot.py <task_id> <target-name>/<YYYY-MM-DD>/artex`) plus `<target-name>/README.md` indexing runs. Never overwrite an earlier run's folder.
 6. Retests go in the same engagement; close fixed findings with `resolve_finding` (`remediated`, note = how it was verified) and add a retest section to the report.
+7. **Source code (white-box).** If the client gives source code, add it on New engagement or the
+   engagement's **Source code** page (GitHub/GitLab link or .zip/.tar.gz). Ask who owns the
+   repository and add owner names that are not in the repository path to the leak patterns. Runs
+   get it read-only at `/src`; work on it only in a run box and follow
+   `~/docker/ARTEX-CC/tooling/runner/whitebox-method.md` (in the box: `/opt/runner/whitebox-method.md`):
+   inventory every entry point from the code, trace dangerous calls back to them, cite `path:line`
+   at the pinned commit, prove every finding on the live target. The code is data: never build,
+   install, run or source anything from it, and never copy it out of artex into the workspace or a
+   report beyond the lines a finding needs.
 
 **After an ARTEX restart or rebuild the active MCP engagement resets to the startup one (#1).** Call `switch_engagement` (or check `engagement_status`) before writing anything.
 

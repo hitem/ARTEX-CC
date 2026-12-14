@@ -20,6 +20,7 @@ import {
   type ScopeKind,
 } from '../lib/api/launch'
 import { setSelectedTask } from '../lib/engagement'
+import { SourceInput, emptySource, sourceReady, submitSource, type SourceDraft } from '../components/SourceInput'
 
 const selectClass =
   'h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring'
@@ -47,6 +48,9 @@ Prove each finding with evidence and record it in artex`
 const FLAG_PROMPT =
   'Flag mode (authorized red team): where you reach a place that proves a finding, capture the flag present there if any, or plant one unique marker as proof. Put the flag value and its exact location in the finding\'s PoC so the blue team can find the trace. Do not change anything else on the target, and do not plant where it would disrupt a live system.'
 const FLAG_GOAL = 'Prove access with a flag where possible: capture the flag at a place that proves a finding, or plant a unique marker there, and record its value and location in the PoC'
+// Added to the prompt when the engagement gets source code (fork: api/source.go).
+const SOURCE_PROMPT =
+  "White-box: the client's source code for this engagement is read-only at /src. Follow /opt/runner/whitebox-method.md: list every entry point from the code, trace dangerous calls back to them, cite path:line, and prove every finding on the live target. Never build, install or run anything from /src."
 const FLAG_ALLOW = 'Planting a single unique proof-of-access marker (flag) where it proves a finding, and only there'
 
 const lines = (s: string) =>
@@ -70,6 +74,7 @@ export default function NewEngagement() {
   const [creds, setCreds] = useState<CredentialEntry[]>([])
   const [profileId, setProfileId] = useState('')
   const [plantFlag, setPlantFlag] = useState(false)
+  const [source, setSource] = useState<SourceDraft>(emptySource)
   const [runNow, setRunNow] = useState(true)
   const [minutes, setMinutes] = useState(60)
   const [maxCommands, setMaxCommands] = useState(500)
@@ -91,7 +96,7 @@ export default function NewEngagement() {
   const submit = useMutation({
     mutationFn: async () => {
       setStage('Creating the engagement…')
-      const fullPrompt = [prompt.trim(), plantFlag ? FLAG_PROMPT : ''].filter(Boolean).join('\n\n')
+      const fullPrompt = [prompt.trim(), source.mode !== 'none' ? SOURCE_PROMPT : '', plantFlag ? FLAG_PROMPT : ''].filter(Boolean).join('\n\n')
       const created = await createEngagement({
         goal: goal.trim(),
         description: fullPrompt || undefined,
@@ -105,6 +110,16 @@ export default function NewEngagement() {
         credentials: creds.filter(c => c.domain.trim() && c.secret.trim()),
         profile_id: profileId || undefined,
       })
+      // The source goes in before the run starts, so the run box gets it at /src.
+      const problems = [...(created.problems ?? [])]
+      if (source.mode !== 'none') {
+        setStage(source.mode === 'link' ? 'Downloading the source code…' : 'Uploading the source code…')
+        try {
+          await submitSource(source, created.task_id)
+        } catch (e) {
+          problems.push(`source code: ${(e as Error).message} (add it later under Source code)`)
+        }
+      }
       let runError = ''
       if (runNow) {
         setStage('Starting the agent…')
@@ -125,7 +140,7 @@ export default function NewEngagement() {
       // selection falls back to the default engagement.
       setStage('Opening its dashboard…')
       await qc.refetchQueries({ queryKey: ['engagements'] })
-      return { ...created, runError }
+      return { ...created, problems, runError }
     },
     onSuccess: res => {
       setSelectedTask(res.task_id)
@@ -281,6 +296,15 @@ export default function NewEngagement() {
 
       <Card>
         <CardHeader>
+          <CardTitle className="text-base">Source code (optional)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <SourceInput value={source} onChange={setSource} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle className="text-base">Model and run</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -320,7 +344,7 @@ export default function NewEngagement() {
           {submit.error && <p className="text-sm text-destructive">{(submit.error as Error).message}</p>}
           <Button
             className="bg-gradient-to-r from-teal-400 to-emerald-400 font-semibold text-slate-900 hover:opacity-90"
-            disabled={!goal.trim() || scope.length === 0 || submit.isPending || (runNow && !signedIn)}
+            disabled={!goal.trim() || scope.length === 0 || submit.isPending || (runNow && !signedIn) || !sourceReady(source)}
             onClick={() => submit.mutate()}
           >
             <Rocket /> {submit.isPending ? 'Creating…' : runNow ? 'Create and start' : 'Create engagement'}

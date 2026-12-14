@@ -13,6 +13,7 @@ import {
   GitBranch,
   Globe,
   KeyRound,
+  Code2,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -82,6 +83,7 @@ export const navGroups: NavGroup[] = [
       { to: '/engagements', icon: Layers, label: 'Engagements', hint: 'Create, choose and manage engagements' },
       { scoped: true, to: '/tasks', icon: ClipboardList, label: 'Goals & hints', hint: 'The engagement’s goals and the hints given to agents' },
       { scoped: true, to: '/credentials', icon: KeyRound, label: 'Credentials', hint: 'Test accounts and tokens the agents may use' },
+      { scoped: true, to: '/source', icon: Code2, label: 'Source code', hint: 'The client’s code for white-box testing (read-only at /src in runs)' },
     ],
   },
   {

@@ -165,6 +165,15 @@ cmd_start() {
   if [ -n "${ARTEX_REDCAT_DIR:-}" ] && { [ -d "$ARTEX_REDCAT_DIR" ] || [ -n "${ARTEX_IN_LAUNCHER:-}" ]; }; then
     extra+=(--mount "type=bind,src=$ARTEX_REDCAT_DIR,dst=/opt/redcat,readonly")
   fi
+  # The engagement's source code (web UI: Source), read-only at /src. artex names the current
+  # version's folder in its data volume; anything else in the answer is ignored.
+  local src_answer src_sub=""
+  src_answer="$(api_call /api/runs "$(json action source run "$id" task_id "${eng:-0}")" 2>/dev/null || true)"
+  src_sub="$(python3 -c 'import json,sys,re; s=json.loads(sys.stdin.read() or "{}").get("subpath",""); print(s if re.fullmatch(r"sources/[0-9]+/[0-9]{8}-[0-9]{6}-[0-9a-f]{6}/files", s) else "")' <<<"$src_answer" 2>/dev/null || true)"
+  if [ -n "$src_sub" ]; then
+    extra+=(--mount "type=volume,src=$VOLUME,dst=/src,readonly,volume-subpath=$src_sub,volume-nocopy" -e ARTEX_SOURCE=/src)
+    labels+=(--label "artex.run.source=${src_sub#sources/}")
+  fi
   docker run -d --name "$(box "$id")" "${labels[@]}" --label artex.run.role=box "${extra[@]}" \
     --network "container:$(net "$id")" --user "$UID_TOOL:$UID_TOOL" --init \
     --cap-drop ALL --cap-add NET_RAW \

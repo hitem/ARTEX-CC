@@ -93,6 +93,14 @@ the Traffic and Overview pages.
   the skills to ARTEX, writes a review and a summary of what changed to `addons/redcat-changes/`,
   and sets `ARTEX_REDCAT_DIR` so every box mounts it read-only at `/opt/redcat`. Offline, the
   existing copy stays in use. Keep the fork current with GitHub's "Sync fork".
+- **Source code (white-box):** give an engagement its source on New engagement or the **Source
+  code** page (a github.com/gitlab.com link, optionally a branch/tag/commit and a read-only token
+  used once and never stored, or an uploaded .zip/.tar.gz up to 500 MB). artex pins it to a commit
+  or checksum, unpacks it as data only (no symlinks, no `.git`, no executable bits, size limits)
+  into `/app/data/sources/<task>/<version>/files`, saves a manifest (sha256 per file) as evidence
+  and records a fact. `run.sh start` asks artex for the current version and mounts it read-only at
+  `/src` (`ARTEX_SOURCE=/src`); the agent follows `/opt/runner/whitebox-method.md`. The leak check
+  adds the repository and archive names to its patterns.
 
 ## Target-facing traffic
 
