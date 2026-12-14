@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
@@ -26,26 +28,78 @@ type dbQuerier interface {
 type findingWithTime struct {
 	tools.Finding
 	CreatedAt *time.Time `json:"created_at,omitempty"`
+	// fork: the latest Disprove verdict (survives, refuted, open proof gap) and whether a Disprove
+	// run for the finding is queued or going (finding_notes.go, auto_disprove.go).
+	DisproveVerdict string `json:"disprove_verdict,omitempty"`
+	DisprovePending bool   `json:"disprove_pending,omitempty"`
+}
+
+type findingMeta struct {
+	created time.Time
+	verdict string
 }
 
 func (a *API) findingTimestamps(ctx context.Context) map[int64]time.Time {
+	meta := a.findingMetas(ctx)
+	if meta == nil {
+		return nil
+	}
+	m := make(map[int64]time.Time, len(meta))
+	for id, x := range meta {
+		m[id] = x.created
+	}
+	return m
+}
+
+// findingMetas: creation time and latest Disprove verdict of the engagement's findings.
+func (a *API) findingMetas(ctx context.Context) map[int64]findingMeta {
 	q, ok := a.store.(dbQuerier)
 	if !ok {
 		return nil
 	}
 	rows, err := q.QueryContext(ctx,
-		`SELECT f.id, f.created_at FROM findings f JOIN tasks t ON t.id = f.task_id WHERE t.exploration_id = $1`,
+		`SELECT f.id, f.created_at,
+		        COALESCE((SELECT left(n.body, 400) FROM finding_notes n
+		                  WHERE n.finding_id = f.id AND n.kind = 'disprove' ORDER BY n.id DESC LIMIT 1), '')
+		 FROM findings f JOIN tasks t ON t.id = f.task_id WHERE t.exploration_id = $1`,
 		a.eid(ctx))
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
-	m := map[int64]time.Time{}
+	m := map[int64]findingMeta{}
 	for rows.Next() {
 		var id int64
 		var ts time.Time
-		if rows.Scan(&id, &ts) == nil {
-			m[id] = ts
+		var body string
+		if rows.Scan(&id, &ts, &body) == nil {
+			m[id] = findingMeta{created: ts, verdict: DisproveVerdict(body)}
+		}
+	}
+	return m
+}
+
+var disproveVerdictRE = regexp.MustCompile(`(?i)verdict:\s*\**\s*(survives|refuted|open proof gap)`)
+
+// DisproveVerdict reads the verdict from a disprove note ("" when it names none).
+func DisproveVerdict(body string) string {
+	if m := disproveVerdictRE.FindStringSubmatch(body); m != nil {
+		return strings.ToLower(m[1])
+	}
+	return ""
+}
+
+// disprovePending: findings in a Disprove run that is queued or going.
+func (a *API) disprovePending() map[int64]bool {
+	a.launch.mu.Lock()
+	defer a.launch.mu.Unlock()
+	a.loadLaunchesLocked()
+	m := map[int64]bool{}
+	for _, q := range a.launch.reqs {
+		if q.Purpose == "disprove" && (q.Status == "queued" || liveStatus(q.Status)) {
+			for _, id := range q.FindingIDs {
+				m[id] = true
+			}
 		}
 	}
 	return m
@@ -57,13 +111,16 @@ func (a *API) handleFindings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	timestamps := a.findingTimestamps(r.Context())
-	if timestamps != nil {
+	metas := a.findingMetas(r.Context())
+	if metas != nil {
+		pending := a.disprovePending()
 		result := make([]findingWithTime, len(findings))
 		for i, f := range findings {
-			result[i] = findingWithTime{Finding: f}
-			if ts, ok := timestamps[f.ID]; ok {
+			result[i] = findingWithTime{Finding: f, DisprovePending: pending[f.ID]}
+			if x, ok := metas[f.ID]; ok {
+				ts := x.created
 				result[i].CreatedAt = &ts
+				result[i].DisproveVerdict = x.verdict
 			}
 		}
 		writeJSON(w, http.StatusOK, result)

@@ -125,6 +125,9 @@ export interface Finding {
   dismissed: boolean
   dismiss_reason: string
   superseded_by_reopen?: number
+  /** fork: latest Disprove verdict, and whether a Disprove run for it is queued or going */
+  disprove_verdict?: 'survives' | 'refuted' | 'open proof gap'
+  disprove_pending?: boolean
 }
 
 export interface TrafficBinding {

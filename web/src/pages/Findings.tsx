@@ -21,7 +21,7 @@ import type { Finding, Severity } from '../lib/types'
 import { timeAgo } from '../lib/format'
 import { cn } from '../lib/utils'
 import { BulkResolveBar, FindingResolutionPanel, FindingStatusMenu } from '../components/findings'
-import { BulkDisproveButton, BulkRetestButton, FindingWork } from '../components/findings/FindingWork'
+import { BulkDisproveButton, BulkRetestButton, DisproveBadge, FindingWork } from '../components/findings/FindingWork'
 import { TrafficEvidence } from '../components/findings/TrafficEvidence'
 import { matchesStatusFilter, STATUS_FILTER_OPTIONS } from '../lib/findingStatus'
 
@@ -501,7 +501,10 @@ export default function Findings() {
                         <TableCell className="max-w-[150px] truncate text-xs font-medium text-foreground">{f.vulnclass}</TableCell>
                         <TableCell className="max-w-md truncate text-xs text-muted-foreground">{f.summary}</TableCell>
                         <TableCell>
-                          <FindingStatusMenu finding={f}><StatusText finding={f} /></FindingStatusMenu>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <FindingStatusMenu finding={f}><StatusText finding={f} /></FindingStatusMenu>
+                            <DisproveBadge verdict={f.disprove_verdict} pending={f.disprove_pending} />
+                          </div>
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">{f.id}</TableCell>
                       </TableRow>

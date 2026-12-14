@@ -62,7 +62,7 @@ export interface LaunchInput {
 /** The tickbox text and its cost, the same on every page that starts a run. */
 export const AUTO_DISPROVE_LABEL = 'Try to disprove the findings when the run ends'
 export const AUTO_DISPROVE_HINT =
-  'A second, fresh agent tries to refute each finding from the raw evidence with harmless replays and posts a verdict on it (survives, refuted or open proof gap). Adds up to 10 minutes + 5 minutes per finding, one run per 20 findings; it usually ends sooner. Skipped when you stop the run yourself.'
+  'A second, fresh agent tries to refute each finding from the raw evidence with harmless replays and posts a verdict on it (survives, refuted or open proof gap). Covers findings rated low and above (info findings are observations; disprove one by hand if needed). Adds up to 10 minutes + 5 minutes per finding, one run per 20 findings; it usually ends sooner. Skipped when you stop the run yourself.'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined })

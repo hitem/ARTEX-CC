@@ -38,7 +38,22 @@ const VERDICT_CLASS: Record<string, string> = {
   'open proof gap': 'border-amber-500/50 text-amber-500',
 }
 
-const heading = 'mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground'
+/** The Disprove state of a finding for lists: a verdict badge, "disproving…", or nothing. */
+export function DisproveBadge({ verdict, pending }: { verdict?: string; pending?: boolean }) {
+  if (pending) {
+    return <Badge variant="outline" className="border-sky-500/50 text-sky-500" title="A Disprove run for this finding is queued or going">disproving…</Badge>
+  }
+  if (!verdict) return null
+  const title =
+    verdict === 'survives'
+      ? 'Disprove: a fresh agent could not refute it (not the same as confirmed)'
+      : verdict === 'refuted'
+        ? 'Disprove: refuted; read the verdict on the finding page and dismiss it or answer the rebuttal'
+        : 'Disprove: the evidence cannot settle it; the verdict names what is missing'
+  return <Badge variant="outline" className={VERDICT_CLASS[verdict]} title={title}>{verdict}</Badge>
+}
+
+const heading ='mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground'
 
 function rerunOf(r: LaunchRequest, findingId: number): (() => Promise<unknown>) | undefined {
   const ids = r.finding_ids ?? []

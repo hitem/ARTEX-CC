@@ -8,6 +8,34 @@ import (
 	"time"
 )
 
+func TestDisproveVerdict(t *testing.T) {
+	for body, want := range map[string]string{
+		"Verdict: survives\n\nclaim...":                   "survives",
+		"## Disprove\n**Verdict:** refuted (control 200)": "refuted",
+		"verdict: **Open proof gap**":                     "open proof gap",
+		"Retest result: still present":                    "",
+		"":                                                "",
+	} {
+		if got := DisproveVerdict(body); got != want {
+			t.Errorf("%q: got %q want %q", body, got, want)
+		}
+	}
+}
+
+func TestDisprovePending(t *testing.T) {
+	a := newLaunchAPI(t, &launchStore{}, "launch-tok")
+	a.launch.mu.Lock()
+	a.loadLaunchesLocked()
+	a.launch.reqs["q1"] = &LaunchRequest{ID: "q1", Purpose: "disprove", Status: "queued", FindingIDs: []int64{3, 4}}
+	a.launch.reqs["q2"] = &LaunchRequest{ID: "q2", Purpose: "disprove", Status: "done", FindingIDs: []int64{5}}
+	a.launch.reqs["q3"] = &LaunchRequest{ID: "q3", Purpose: "retest", Status: "running", FindingIDs: []int64{6}}
+	a.launch.mu.Unlock()
+	p := a.disprovePending()
+	if !p[3] || !p[4] || p[5] || p[6] {
+		t.Fatalf("pending: %v", p)
+	}
+}
+
 func TestAutoDisproveTrigger(t *testing.T) {
 	calls := make(chan LaunchRequest, 4)
 	old := autoDisproveRun

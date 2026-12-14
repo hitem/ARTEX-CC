@@ -13,7 +13,10 @@ import (
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
 
-// autoDisproveFindings: open findings of the task without a disprove note, most severe first.
+// autoDisproveFindings: open findings of the task, rated low or above, without a Disprove verdict
+// and not already in a Disprove run that is queued or going; most severe first. Info findings are
+// observations rather than claims: the operator can still disprove one by hand. A finding whose
+// earlier Disprove run failed or was stopped (a request but no verdict) is picked up again.
 func (a *API) autoDisproveFindings(ctx context.Context, task int64) ([]int64, error) {
 	q, ok := a.store.(dbQuerier)
 	if !ok {
@@ -23,19 +26,23 @@ func (a *API) autoDisproveFindings(ctx context.Context, task int64) ([]int64, er
 		SELECT f.id FROM findings f
 		WHERE f.task_id = $1 AND NOT f.dismissed AND f.merged_into IS NULL
 		  AND COALESCE(f.status, '') NOT IN ('remediated', 'accepted_risk', 'dismissed', 'false_positive')
-		  AND NOT EXISTS (SELECT 1 FROM finding_notes n WHERE n.finding_id = f.id AND n.kind IN ('disprove', 'disprove_request'))
+		  AND lower(COALESCE(f.severity, '')) NOT IN ('info', 'informational', 'none', '')
+		  AND NOT EXISTS (SELECT 1 FROM finding_notes n WHERE n.finding_id = f.id AND n.kind = 'disprove')
 		ORDER BY CASE lower(f.severity) WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, f.id`, task)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	pending := a.disprovePending()
 	var ids []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		if !pending[id] {
+			ids = append(ids, id)
+		}
 	}
 	return ids, rows.Err()
 }
