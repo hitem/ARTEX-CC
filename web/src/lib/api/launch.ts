@@ -43,7 +43,7 @@ export interface LaunchRequest {
   updated: string
   /** A focused run about findings (api/finding_notes.go). */
   finding_ids?: number[]
-  purpose?: 'retest' | 'ask'
+  purpose?: 'retest' | 'ask' | 'disprove'
   request?: string
 }
 

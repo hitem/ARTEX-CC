@@ -4,6 +4,10 @@ Applies when the engagement has source code: in a run box it is mounted read-onl
 (`$ARTEX_SOURCE`), and the web UI shows it under **Source**. The code is the client's, given for
 this test. Ideas adapted from the Plumb project's research method (Apache-2.0), rewritten for
 ARTEX: the live target stays the thing we test, the code tells us where to look.
+Per-class checks, controls, traps and oracles (SQL, server-side injection, code execution, object
+injection, SSRF, XXE, file access, deserialization, route bypass, authorization, business logic,
+crypto, admin surfaces), the inventory checklist, secrets, supply chain and the PoC contract are in
+`whitebox-library.md` next to this file (`/opt/runner/whitebox-library.md` in a run box).
 
 ## Ground rules
 
@@ -89,8 +93,11 @@ Prove each with the protected route refused normally (the control) and answered 
 
 ## 6. Try to disprove it before the report
 
-Before `REPORT.md`, every finding gets a falsification pass, ideally by a fresh agent or at least a
-separate step that sees only the finding, its evidence and the code, not your reasoning:
+Before `REPORT.md`, every finding gets a falsification pass by a fresh agent that sees only the
+finding, its evidence and the code, not your reasoning: the **Disprove** button on a finding, or
+**Disprove selected** on the Findings page (one run for up to 20). It posts a verdict note per
+finding and changes nothing; the operator acts on it. If you found them, say in your summary that
+they still need a Disprove run. What the run does:
 - list the conditions the finding needs, then look for the one fact that breaks it (a check the
   trace missed, a config that disables the feature, a version without the code, a response that
   is the same for any input);

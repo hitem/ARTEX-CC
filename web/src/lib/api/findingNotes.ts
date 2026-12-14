@@ -13,7 +13,7 @@ export interface FindingNote {
 }
 
 export interface FindingWorkInput {
-  purpose: 'retest' | 'ask'
+  purpose: 'retest' | 'ask' | 'disprove'
   text?: string
   minutes?: number
   profile_id?: string
@@ -41,5 +41,7 @@ export const listFindingNotes = (id: number) => request<{ notes: FindingNote[] }
 export const addFindingNote = (id: number, body: string) => request<FindingNote>(`/api/findings/${id}/notes`, post({ body }))
 export const startFindingWork = (id: number, input: FindingWorkInput) =>
   request<{ launch: LaunchRequest; note: FindingNote }>(`/api/findings/${id}/work`, post(input))
+export const disproveFindings = (ids: number[], minutes?: number) =>
+  request<{ launch: LaunchRequest }>('/api/findings/disprove', post({ ids, minutes }))
 export const retestFindings = (ids: number[], minutes?: number) =>
   request<{ launch: LaunchRequest }>('/api/findings/retest', post({ ids, minutes }))

@@ -2025,12 +2025,13 @@
       "type": "integer"
      },
      "kind": {
-      "description": "answer, retest, poc or info (default info)",
+      "description": "answer, retest, poc, disprove or info (default info)",
       "enum": [
        "answer",
        "retest",
        "poc",
-       "info"
+       "info",
+       "disprove"
       ],
       "type": "string"
      },
@@ -2042,6 +2043,28 @@
     "required": [
      "finding_id",
      "note"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "name": "list_finding_notes",
+   "description": "Read a finding's thread (operator requests, retest results, PoCs, Disprove verdicts), oldest first. kind filters by note kind, e.g. disprove. A Disprove run must not read it: it judges from raw evidence only.",
+   "read_only": false,
+   "category": "findings",
+   "schema": {
+    "properties": {
+     "finding_id": {
+      "description": "the finding",
+      "type": "integer"
+     },
+     "kind": {
+      "description": "only notes of this kind (optional)",
+      "type": "string"
+     }
+    },
+    "required": [
+     "finding_id"
     ],
     "type": "object"
    }

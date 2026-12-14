@@ -31,12 +31,55 @@ type FindingNoter interface {
 }
 
 // AgentNoteKinds are the kinds an agent may post.
-var AgentNoteKinds = []string{"answer", "retest", "poc", "info"}
+var AgentNoteKinds = []string{"answer", "retest", "poc", "info", "disprove"}
 
 // MaxFindingNote caps one note's body.
 const MaxFindingNote = 20000
 
 const errNoNoter = "finding notes are not supported by this store"
+
+// makeListFindingNotes reads a finding's thread, e.g. its Disprove verdicts before the report.
+func makeListFindingNotes(store Store, explorationID int64) Tool {
+	return Tool{
+		Name:     "list_finding_notes",
+		Category: CategoryFindings,
+		Description: "Read a finding's thread (operator requests, retest results, PoCs, Disprove verdicts), oldest first. " +
+			"kind filters by note kind, e.g. disprove. A Disprove run must not read it: it judges from raw evidence only.",
+		Schema: obj(map[string]any{
+			"finding_id": intp("the finding"),
+			"kind":       str("only notes of this kind (optional)"),
+		}, "finding_id"),
+		Run: func(ctx context.Context, in json.RawMessage) (Result, error) {
+			var a struct {
+				FindingID json.RawMessage `json:"finding_id"`
+				Kind      string          `json:"kind"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return errResult("invalid input: " + err.Error()), nil
+			}
+			findingID := pid(a.FindingID)
+			if findingID <= 0 {
+				return errResult("finding_id is required"), nil
+			}
+			n, ok := store.(FindingNoter)
+			if !ok {
+				return errResult(errNoNoter), nil
+			}
+			notes, err := n.ListFindingNotes(ctx, explorationID, findingID)
+			if err != nil {
+				return errResult(fmt.Sprintf("finding %d: %v", findingID, err)), nil
+			}
+			kind := strings.ToLower(strings.TrimSpace(a.Kind))
+			out := make([]FindingNote, 0, len(notes))
+			for _, x := range notes {
+				if kind == "" || x.Kind == kind {
+					out = append(out, x)
+				}
+			}
+			return jsonResult(map[string]any{"finding_id": findingID, "notes": out})
+		},
+	}
+}
 
 func makeAddFindingNote(store Store, explorationID int64) Tool {
 	return Tool{
@@ -48,7 +91,7 @@ func makeAddFindingNote(store Store, explorationID int64) Tool {
 		Schema: obj(map[string]any{
 			"finding_id": intp("the finding"),
 			"note":       str("the text, Markdown"),
-			"kind":       enm(AgentNoteKinds, "answer, retest, poc or info (default info)"),
+			"kind":       enm(AgentNoteKinds, "answer, retest, poc, disprove or info (default info)"),
 		}, "finding_id", "note"),
 		Run: func(ctx context.Context, in json.RawMessage) (Result, error) {
 			var a struct {
@@ -79,7 +122,7 @@ func makeAddFindingNote(store Store, explorationID int64) Tool {
 				valid = valid || k == kind
 			}
 			if !valid {
-				return errResult(fmt.Sprintf("kind %q is not valid (use answer, retest, poc or info)", a.Kind)), nil
+				return errResult(fmt.Sprintf("kind %q is not valid (use answer, retest, poc, disprove or info)", a.Kind)), nil
 			}
 			n, ok := store.(FindingNoter)
 			if !ok {

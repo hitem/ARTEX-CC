@@ -24,6 +24,16 @@ func TestFocusedRunInstructions(t *testing.T) {
 	if r := retestInstructions(many); len(r) > maxInstructions || !strings.Contains(r, "Finding #31") {
 		t.Errorf("20-finding retest instructions are %d bytes (limit %d)", len(r), maxInstructions)
 	}
+	d := disproveInstructions([]*findingBrief{f})
+	for _, want := range []string{"focused task", "Finding #31: Exposed admin panel", "DISPROVE", `kind "disprove"`, "Verdict: survives",
+		"open proof gap", "not a refutation", "Do not resolve, reopen, dismiss", "[... cut"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("disprove instructions miss %q", want)
+		}
+	}
+	if r := disproveInstructions(many); len(r) > maxInstructions || !strings.Contains(r, "Finding #31") || !strings.Contains(r, "DISPROVE") {
+		t.Errorf("20-finding disprove instructions are %d bytes (limit %d)", len(r), maxInstructions)
+	}
 	a := askInstructions(f, "write a PoC with curl")
 	for _, want := range []string{"The operator's request about finding #31 follows", "write a PoC with curl", `kind "answer"`, "Do not resolve"} {
 		if !strings.Contains(a, want) {

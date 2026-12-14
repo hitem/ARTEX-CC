@@ -3,7 +3,7 @@
 // here live (pause, resume, stop, rerun with a yes/no first) and the agent answers in the thread.
 import { memo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, MessageSquare, RotateCcw, Send, StickyNote, User } from 'lucide-react'
+import { Bot, MessageSquare, RotateCcw, Send, ShieldQuestion, StickyNote, User } from 'lucide-react'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -12,7 +12,7 @@ import { Confirm, LaunchRow, LIVE, useNow } from '../LaunchRow'
 // Markdown as formatted text: headings, lists, tables, code blocks; no raw HTML from the text.
 import { MarkdownBody } from '../chat/MarkdownBody'
 import { listLaunches, type LaunchRequest } from '../../lib/api/launch'
-import { addFindingNote, listFindingNotes, retestFindings, startFindingWork, type FindingNote } from '../../lib/api/findingNotes'
+import { addFindingNote, disproveFindings, listFindingNotes, retestFindings, startFindingWork, type FindingNote } from '../../lib/api/findingNotes'
 import { cn } from '../../lib/utils'
 
 const KIND_LABEL: Record<string, string> = {
@@ -23,6 +23,19 @@ const KIND_LABEL: Record<string, string> = {
   retest: 'retest result',
   poc: 'PoC',
   info: 'info',
+  disprove_request: 'disprove requested',
+  disprove: 'disprove verdict',
+}
+
+// The first line of a disprove note says the verdict (api/finding_notes.go disproveMethod).
+export function disproveVerdict(body: string): 'survives' | 'refuted' | 'open proof gap' | null {
+  const m = /verdict:\s*\**\s*(survives|refuted|open proof gap)/i.exec(body)
+  return m ? (m[1].toLowerCase() as 'survives' | 'refuted' | 'open proof gap') : null
+}
+const VERDICT_CLASS: Record<string, string> = {
+  survives: 'border-emerald-500/50 text-emerald-500',
+  refuted: 'border-red-500/50 text-red-500',
+  'open proof gap': 'border-amber-500/50 text-amber-500',
 }
 
 const heading = 'mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground'
@@ -30,8 +43,10 @@ const heading = 'mb-2 text-xs font-medium uppercase tracking-wider text-muted-fo
 function rerunOf(r: LaunchRequest, findingId: number): (() => Promise<unknown>) | undefined {
   const ids = r.finding_ids ?? []
   if (r.purpose === 'retest' && ids.length > 1) return () => retestFindings(ids, r.minutes)
-  if (r.purpose === 'retest' || r.purpose === 'ask')
-    return () => startFindingWork(findingId, { purpose: r.purpose as 'retest' | 'ask', text: r.request, minutes: r.minutes, profile_id: r.profile_id })
+  if (r.purpose === 'disprove' && ids.length > 1) return () => disproveFindings(ids, r.minutes)
+  const purpose = r.purpose
+  if (purpose === 'retest' || purpose === 'ask' || purpose === 'disprove')
+    return () => startFindingWork(findingId, { purpose, text: r.request, minutes: r.minutes, profile_id: r.profile_id })
   return undefined
 }
 
@@ -43,6 +58,9 @@ const Note = memo(function Note({ n }: { n: FindingNote }) {
         {agent ? <Bot className="size-3.5 text-emerald-500" /> : <User className="size-3.5" />}
         <span className="font-medium text-foreground">{agent ? 'Agent' : 'You'}</span>
         <Badge variant="outline">{KIND_LABEL[n.kind] ?? n.kind}</Badge>
+        {n.kind === 'disprove' && disproveVerdict(n.body) && (
+          <Badge variant="outline" className={VERDICT_CLASS[disproveVerdict(n.body)!]}>{disproveVerdict(n.body)}</Badge>
+        )}
         <span>{new Date(n.created_at).toLocaleString()}</span>
       </div>
       <MarkdownBody text={n.body} className="text-foreground" />
@@ -68,6 +86,7 @@ export function FindingWork({ findingId }: { findingId: number }) {
   const [text, setText] = useState('')
   const [minutes, setMinutes] = useState(20)
   const [confirmRetest, setConfirmRetest] = useState(false)
+  const [confirmDisprove, setConfirmDisprove] = useState(false)
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['launches'] })
     qc.invalidateQueries({ queryKey: ['finding-notes', findingId] })
@@ -76,6 +95,14 @@ export function FindingWork({ findingId }: { findingId: number }) {
     mutationFn: () => startFindingWork(findingId, { purpose: 'retest', text: text.trim() || undefined, minutes: 15 }),
     onSuccess: () => {
       setConfirmRetest(false)
+      setText('')
+      refresh()
+    },
+  })
+  const disprove = useMutation({
+    mutationFn: () => startFindingWork(findingId, { purpose: 'disprove', text: text.trim() || undefined, minutes: 15 }),
+    onSuccess: () => {
+      setConfirmDisprove(false)
       setText('')
       refresh()
     },
@@ -120,6 +147,10 @@ export function FindingWork({ findingId }: { findingId: number }) {
         <Button size="sm" disabled={live || retest.isPending} onClick={() => setConfirmRetest(true)} title={live ? 'A run for this finding is going' : undefined}>
           <RotateCcw /> Retest
         </Button>
+        <Button size="sm" variant="outline" disabled={live || disprove.isPending} onClick={() => setConfirmDisprove(true)}
+          title={live ? 'A run for this finding is going' : 'A fresh agent tries to refute this finding before the report'}>
+          <ShieldQuestion /> Disprove
+        </Button>
         <Button size="sm" variant="outline" disabled={live || !text.trim() || askAgent.isPending} onClick={() => askAgent.mutate()}>
           <Send /> {askAgent.isPending ? 'Queuing…' : 'Ask the agent'}
         </Button>
@@ -139,7 +170,7 @@ export function FindingWork({ findingId }: { findingId: number }) {
           <div className="space-y-2">
             {runs.slice(0, 5).map(r => (
               <LaunchRow key={r.id} r={r} now={now} onRerun={rerunOf(r, findingId)}
-                rerunText={`A new ${r.purpose === 'ask' ? 'run for the same question' : 'retest'} with ${r.profile_name || 'the same model'}, ${r.minutes} minutes. It sends new traffic to the target.`} />
+                rerunText={`A new ${r.purpose === 'ask' ? 'run for the same question' : r.purpose === 'disprove' ? 'disprove run' : 'retest'} with ${r.profile_name || 'the same model'}, ${r.minutes} minutes. It sends new traffic to the target.`} />
             ))}
           </div>
         </div>
@@ -169,7 +200,50 @@ export function FindingWork({ findingId }: { findingId: number }) {
         error={retest.error}
         onYes={() => retest.mutate()}
       />
+      <Confirm
+        open={confirmDisprove}
+        onOpenChange={o => { setConfirmDisprove(o); if (!o) disprove.reset() }}
+        title={`Try to disprove finding #${findingId}?`}
+        body="A fresh agent (15 minutes) that did not find it tries to refute it from the raw evidence, the code at /src if any, and harmless replays with a control. It posts a verdict here (survives, refuted or open proof gap) and changes nothing on the finding: you decide. It sends read-only traffic to the target."
+        yes="Yes, disprove"
+        pending={disprove.isPending}
+        error={disprove.error}
+        onYes={() => disprove.mutate()}
+      />
     </div>
+  )
+}
+
+/** "Disprove selected" for the Findings page's bulk bar: one disprove run for all of them. */
+export function BulkDisproveButton({ ids, onDone }: { ids: number[]; onDone?: () => void }) {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const run = useMutation({
+    mutationFn: () => disproveFindings(ids),
+    onSuccess: () => {
+      setOpen(false)
+      qc.invalidateQueries({ queryKey: ['launches'] })
+      qc.invalidateQueries({ queryKey: ['finding-notes'] })
+      onDone?.()
+    },
+  })
+  return (
+    <>
+      <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground" disabled={ids.length === 0 || ids.length > 20} onClick={() => setOpen(true)}
+        title={ids.length > 20 ? 'At most 20 findings per run' : 'Before the report: a fresh agent tries to refute each one'}>
+        Disprove selected
+      </button>
+      <Confirm
+        open={open}
+        onOpenChange={o => { setOpen(o); if (!o) run.reset() }}
+        title={`Try to disprove ${ids.length} finding${ids.length === 1 ? '' : 's'}?`}
+        body={`One fresh agent (about ${10 + 5 * ids.length} minutes) tries to refute #${[...ids].sort((a, b) => a - b).join(', #')} from the raw evidence and harmless replays with controls, and posts a verdict on each (survives, refuted or open proof gap). Findings are not changed: you decide. It sends read-only traffic to the targets.`}
+        yes="Yes, disprove"
+        pending={run.isPending}
+        error={run.error}
+        onYes={() => run.mutate()}
+      />
+    </>
   )
 }
 

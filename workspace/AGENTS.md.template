@@ -273,6 +273,12 @@ When asked to test a new target (for example "pentest example.com"):
    afterwards. `report_finding` does not need an intent; pass `intent_id` when you work one.
    Before writing `REPORT.md`, check that `list_findings` contains every issue in it, and run
    `python -I tooling/finding_check.py <task_id> REPORT.md`: fix every FAIL, re-verify every CHECK.
+   Before that, every finding gets a **Disprove** run (finding page, or select them on the Findings
+   page: "Disprove selected"; ask the user to start it): a fresh agent that did not find it tries to
+   refute it from the raw evidence and posts a verdict note (`list_finding_notes kind=disprove`):
+   *survives* (not the same as confirmed), *refuted* (dismiss it or answer the rebuttal) or *open
+   proof gap* (get the evidence or report it as unconfirmed). `finding_check.py` flags findings
+   without a verdict. Per-class checks and traps: `tooling/runner/whitebox-library.md` in the clone.
    What a finding must contain (a reader without the chat must be able to verify and fix it):
    - `name`: a short title of the issue (the web page and report show it). `vulnclass`: a
      standard class, e.g. `missing-security-headers`, `email-spoofing`, `info-disclosure`.

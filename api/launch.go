@@ -71,7 +71,7 @@ type LaunchRequest struct {
 	SecretGiven  bool   `json:"-"`
 	// A focused run about findings (finding_notes.go): retest them, or answer the operator's request.
 	FindingIDs []int64 `json:"finding_ids,omitempty"`
-	Purpose    string  `json:"purpose,omitempty"` // retest or ask
+	Purpose    string  `json:"purpose,omitempty"` // retest, ask or disprove
 	Request    string  `json:"request,omitempty"` // the operator's text, for a rerun
 }
 
@@ -424,8 +424,8 @@ func (a *API) createLaunch(ctx context.Context, b launchInput) (*LaunchRequest, 
 	if len(instr) > maxInstructions {
 		return nil, http.StatusBadRequest, fmt.Errorf("instructions: up to %d characters", maxInstructions)
 	}
-	if b.Purpose != "" && b.Purpose != "retest" && b.Purpose != "ask" || len(b.FindingIDs) > maxRetestFindings || len(b.Request) > maxFindingQuestion {
-		return nil, http.StatusBadRequest, errors.New("purpose: retest or ask, with at most 20 findings")
+	if b.Purpose != "" && b.Purpose != "retest" && b.Purpose != "ask" && b.Purpose != "disprove" || len(b.FindingIDs) > maxRetestFindings || len(b.Request) > maxFindingQuestion {
+		return nil, http.StatusBadRequest, errors.New("purpose: retest, ask or disprove, with at most 20 findings")
 	}
 	now := nowStamp()
 	q := &LaunchRequest{ID: newModelID()[1:], TaskID: b.TaskID, ProfileID: p.ID, ProfileName: p.Name, Instructions: instr,

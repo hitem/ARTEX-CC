@@ -109,7 +109,7 @@ export function Confirm({ open, onOpenChange, title, body, yes, pending, error, 
   )
 }
 
-const PURPOSE: Record<string, string> = { retest: 'retest', ask: 'question' }
+const PURPOSE: Record<string, string> = { retest: 'retest', ask: 'question', disprove: 'disprove' }
 
 export function LaunchRow({ r, now, onRerun, rerunText }: {
   r: LaunchRequest

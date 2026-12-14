@@ -24,6 +24,25 @@ def artex(task, tool, *args):
     return json.loads("\n".join(lines))
 
 
+def disprove_verdict(task, fid):
+    """The latest Disprove verdict of a finding: survives, refuted, open proof gap, none (no verdict
+    note yet) or None (this artex has no list_finding_notes)."""
+    out = subprocess.run([sys.executable, "-I", os.path.join(HERE, "artex_call.py"), str(task), "list_finding_notes",
+                          f"finding_id={fid}", "kind=disprove"], capture_output=True, text=True, encoding="utf-8")
+    if out.returncode != 0:
+        return None
+    lines = [l for l in out.stdout.splitlines() if l.strip() and not l.startswith("switched to engagement")]
+    try:
+        notes = json.loads("\n".join(lines)).get("notes") or []
+    except (ValueError, AttributeError):
+        return None
+    for n in reversed(notes):
+        m = re.search(r"verdict:\s*\**\s*(survives|refuted|open proof gap)", n.get("body") or "", re.I)
+        if m:
+            return m.group(1).lower()
+    return "none"
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -63,6 +82,15 @@ def main():
             checks.append(f"{tag}: missing security.txt is a best-practice note (record_fact), not a finding")
         if sev in ("medium", "high", "critical") and re.search(r"security header|hsts|x-frame|content-security-policy|missing headers", text):
             checks.append(f"{tag}: missing headers rated {sev} - is there anything to protect (logins, forms, data)?")
+        # Disprove pass (finding page: Disprove; Findings page: Disprove selected). Older artex builds
+        # have no list_finding_notes: skip quietly.
+        verdict = disprove_verdict(task, fid)
+        if verdict == "none":
+            checks.append(f"{tag}: no Disprove verdict yet; run Disprove on it before the report")
+        elif verdict == "refuted":
+            checks.append(f"{tag}: Disprove verdict is REFUTED; dismiss it or answer the rebuttal in the report")
+        elif verdict == "open proof gap":
+            checks.append(f"{tag}: Disprove verdict is OPEN PROOF GAP; get the missing evidence or report it as unconfirmed")
 
     if not exp.get("coverage"):
         fails.append("no coverage recorded (record_coverage for each tested surface, clean ones too)")
