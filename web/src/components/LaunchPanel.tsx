@@ -8,7 +8,7 @@ import { Button } from './ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
-import { listLaunches, startLaunch } from '../lib/api/launch'
+import { AUTO_DISPROVE_HINT, AUTO_DISPROVE_LABEL, listLaunches, startLaunch } from '../lib/api/launch'
 import { Indicator, LaunchRow, LIVE, useNow } from './LaunchRow'
 import { RerunButton } from './RerunButton'
 import { cn } from '../lib/utils'
@@ -19,9 +19,10 @@ export function LaunchPanel({ taskId }: { taskId: number }) {
   const [open, setOpen] = useState(false)
   const [instructions, setInstructions] = useState('')
   const [minutes, setMinutes] = useState(60)
+  const [autoDisprove, setAutoDisprove] = useState(true)
   const refresh = () => qc.invalidateQueries({ queryKey: ['launches', taskId] })
   const start = useMutation({
-    mutationFn: () => startLaunch({ task_id: taskId, instructions: instructions.trim() || undefined, minutes }),
+    mutationFn: () => startLaunch({ task_id: taskId, instructions: instructions.trim() || undefined, minutes, auto_disprove: autoDisprove }),
     onSuccess: () => {
       setOpen(false)
       setInstructions('')
@@ -69,6 +70,13 @@ export function LaunchPanel({ taskId }: { taskId: number }) {
                 {start.isPending ? 'Queuing…' : 'Start'}
               </Button>
             </div>
+            <label className="flex items-start gap-2 text-sm" title={AUTO_DISPROVE_HINT}>
+              <input type="checkbox" className="mt-0.5" checked={autoDisprove} onChange={e => setAutoDisprove(e.target.checked)} />
+              <span>
+                {AUTO_DISPROVE_LABEL}
+                <span className="block text-xs text-muted-foreground">Adds up to 10 min + 5 min per finding; usually less.</span>
+              </span>
+            </label>
             {start.error && <p className="text-sm text-destructive">{(start.error as Error).message}</p>}
           </div>
         )}

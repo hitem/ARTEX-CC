@@ -45,6 +45,8 @@ export interface LaunchRequest {
   finding_ids?: number[]
   purpose?: 'retest' | 'ask' | 'disprove'
   request?: string
+  /** When the run is done, a Disprove run is queued for its findings (api/auto_disprove.go). */
+  auto_disprove?: boolean
 }
 
 export interface LaunchInput {
@@ -54,7 +56,13 @@ export interface LaunchInput {
   minutes?: number
   max_commands?: number
   max_turns?: number
+  auto_disprove?: boolean
 }
+
+/** The tickbox text and its cost, the same on every page that starts a run. */
+export const AUTO_DISPROVE_LABEL = 'Try to disprove the findings when the run ends'
+export const AUTO_DISPROVE_HINT =
+  'A second, fresh agent tries to refute each finding from the raw evidence with harmless replays and posts a verdict on it (survives, refuted or open proof gap). Adds up to 10 minutes + 5 minutes per finding, one run per 20 findings; it usually ends sooner. Skipped when you stop the run yourself.'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined })

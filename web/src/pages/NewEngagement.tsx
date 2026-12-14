@@ -12,6 +12,8 @@ import { Label } from '../components/ui/label'
 import { Textarea } from '../components/ui/textarea'
 import { getModels } from '../lib/api/models'
 import {
+  AUTO_DISPROVE_HINT,
+  AUTO_DISPROVE_LABEL,
   createEngagement,
   guessScope,
   startLaunch,
@@ -76,6 +78,7 @@ export default function NewEngagement() {
   const [plantFlag, setPlantFlag] = useState(false)
   const [source, setSource] = useState<SourceDraft>(emptySource)
   const [runNow, setRunNow] = useState(true)
+  const [autoDisprove, setAutoDisprove] = useState(true)
   const [minutes, setMinutes] = useState(60)
   const [maxCommands, setMaxCommands] = useState(500)
   const [maxTurns, setMaxTurns] = useState(200)
@@ -131,6 +134,7 @@ export default function NewEngagement() {
             minutes,
             max_commands: maxCommands,
             max_turns: maxTurns,
+            auto_disprove: autoDisprove,
           })
         } catch (e) {
           runError = (e as Error).message
@@ -340,6 +344,15 @@ export default function NewEngagement() {
                 <Input id="ne-turns" type="number" min={10} max={1000} value={maxTurns} onChange={e => setMaxTurns(Number(e.target.value))} />
               </div>
             </div>
+          )}
+          {runNow && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5" checked={autoDisprove} onChange={e => setAutoDisprove(e.target.checked)} />
+              <span>
+                {AUTO_DISPROVE_LABEL}
+                <span className="block text-xs text-muted-foreground">{AUTO_DISPROVE_HINT}</span>
+              </span>
+            </label>
           )}
           {submit.error && <p className="text-sm text-destructive">{(submit.error as Error).message}</p>}
           <Button

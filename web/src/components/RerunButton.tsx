@@ -16,7 +16,7 @@ export function RerunButton({ taskId, name, last, disabled, compact = false }: {
   const [open, setOpen] = useState(false)
   const run = useMutation({
     mutationFn: () => startLaunch(last
-      ? { task_id: taskId, profile_id: last.profile_id, instructions: last.instructions, minutes: last.minutes, max_commands: last.max_commands, max_turns: last.max_turns }
+      ? { task_id: taskId, profile_id: last.profile_id, instructions: last.instructions, minutes: last.minutes, max_commands: last.max_commands, max_turns: last.max_turns, auto_disprove: last.auto_disprove }
       : { task_id: taskId }),
     onSuccess: () => {
       setOpen(false)

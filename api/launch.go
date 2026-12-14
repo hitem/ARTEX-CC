@@ -73,6 +73,8 @@ type LaunchRequest struct {
 	FindingIDs []int64 `json:"finding_ids,omitempty"`
 	Purpose    string  `json:"purpose,omitempty"` // retest, ask or disprove
 	Request    string  `json:"request,omitempty"` // the operator's text, for a rerun
+	// Queue a Disprove run for the engagement's findings when this run is done (auto_disprove.go).
+	AutoDisprove bool `json:"auto_disprove,omitempty"`
 }
 
 type launchState struct {
@@ -376,6 +378,8 @@ type launchInput struct {
 	FindingIDs []int64 `json:"finding_ids"`
 	Purpose    string  `json:"purpose"`
 	Request    string  `json:"request"`
+	// A full run only: when it is done, queue a Disprove run for its findings (auto_disprove.go).
+	AutoDisprove bool `json:"auto_disprove"`
 }
 
 func (a *API) handleLaunchCreate(w http.ResponseWriter, r *http.Request) {
@@ -431,7 +435,7 @@ func (a *API) createLaunch(ctx context.Context, b launchInput) (*LaunchRequest, 
 	q := &LaunchRequest{ID: newModelID()[1:], TaskID: b.TaskID, ProfileID: p.ID, ProfileName: p.Name, Instructions: instr,
 		Minutes: clampInt(b.Minutes, 60, maxLaunchMinutes), MaxCommands: clampInt(b.MaxCommands, 500, maxLaunchCommands),
 		MaxTurns: clampInt(b.MaxTurns, 200, maxLaunchTurns), Status: "queued", Created: now, Updated: now,
-		FindingIDs: b.FindingIDs, Purpose: b.Purpose, Request: b.Request}
+		FindingIDs: b.FindingIDs, Purpose: b.Purpose, Request: b.Request, AutoDisprove: b.AutoDisprove && b.Purpose == ""}
 	a.launch.mu.Lock()
 	a.loadLaunchesLocked()
 	a.launch.reqs[q.ID] = q
@@ -707,16 +711,18 @@ func (a *API) handleLauncherReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.launch.mu.Lock()
-	defer a.launch.mu.Unlock()
 	a.loadLaunchesLocked()
 	q := a.launch.reqs[b.ID]
 	if q == nil {
+		a.launch.mu.Unlock()
 		writeError(w, http.StatusNotFound, "no such run request")
 		return
 	}
 	if b.Run != "" {
 		q.Run = b.Run
 	}
+	// A full run that finished by itself (not stopped by the operator) and asked for it.
+	thenDisprove := b.Status == "done" && q.Status != "done" && q.Status != "stopping" && q.AutoDisprove && q.Purpose == ""
 	// a stop asked for while starting stays a stop
 	if !(q.Status == "stopping" && (b.Status == "running" || b.Status == "paused")) {
 		q.Status = b.Status
@@ -729,7 +735,12 @@ func (a *API) handleLauncherReport(w http.ResponseWriter, r *http.Request) {
 	}
 	q.Updated = nowStamp()
 	a.saveLaunchesLocked()
-	writeJSON(w, http.StatusOK, q)
+	out := *q
+	a.launch.mu.Unlock()
+	if thenDisprove {
+		go autoDisproveRun(a, out)
+	}
+	writeJSON(w, http.StatusOK, &out)
 }
 
 func (a *API) handleLauncherSecretUpdate(w http.ResponseWriter, r *http.Request) {

@@ -151,6 +151,11 @@ export function LaunchRow({ r, now, onRerun, rerunText }: {
           {findings.length > 0 && ` #${findings.join(', #')}`}
         </Badge>
       )}
+      {r.auto_disprove && (
+        <Badge variant="outline" title="When this run is done, a Disprove run is queued for its findings">
+          then disprove
+        </Badge>
+      )}
       <span className="text-muted-foreground">
         {isLive ? elapsed(r.created, now) : new Date(r.created).toLocaleString()}
         {isLive && ` of ${r.minutes}m`}
