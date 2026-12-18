@@ -529,6 +529,21 @@ type LaunchJob struct {
 	Model        string `json:"model,omitempty"`
 	BaseURL      string `json:"base_url,omitempty"`
 	Allow        string `json:"allow,omitempty"` // ip:port of a local model, opened for this run only
+	// Extra rounds in the same agent session while each finds something (run.sh agent --rounds):
+	// full runs only; focused runs (retest, ask, disprove) do just their task.
+	Rounds int `json:"rounds,omitempty"`
+}
+
+// fullRunRounds: agents tend to stop on their own well before their time is up; a full run gets up
+// to this many extra rounds, each only while the one before reported a new finding and 5+ minutes
+// are left (tooling/run/agent-rounds.sh).
+const fullRunRounds = 3
+
+func launchRounds(q *LaunchRequest) int {
+	if q.Purpose != "" {
+		return 0
+	}
+	return fullRunRounds
 }
 
 func (a *API) handleLauncherClaim(w http.ResponseWriter, r *http.Request) {
@@ -611,7 +626,7 @@ func (a *API) handleLauncherClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, _ := modelKindByID(p.Kind)
 	job := LaunchJob{Action: "start", ID: next.ID, TaskID: next.TaskID, Instructions: next.Instructions,
-		Minutes: next.Minutes, MaxCommands: next.MaxCommands, MaxTurns: next.MaxTurns,
+		Minutes: next.Minutes, MaxCommands: next.MaxCommands, MaxTurns: next.MaxTurns, Rounds: launchRounds(next),
 		Runtime: kind.Runtime, Kind: p.Kind, Model: p.Model, BaseURL: p.BaseURL,
 		Label: strings.Trim(labelSafe.ReplaceAllString(fmt.Sprintf("e%d-%s", next.TaskID, strings.ToLower(kind.Runtime)), "-"), "-")}
 	if p.Kind == "openai-compatible" {

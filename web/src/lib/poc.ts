@@ -28,6 +28,8 @@ export interface PoCFinding {
   resolved?: boolean
   /** Recorded requests bound to the finding: a runnable PoC can be built from them. */
   requests: number
+  /** The newest poc_check result in its write-ups: the script was run as attack and control. */
+  check?: 'verified' | 'not verified'
   writeups: PoCNote[]
   pocs: PoCFile[]
   outputs: PoCFile[]

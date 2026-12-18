@@ -7,9 +7,9 @@ const base = { task_id: 2, engagement: 'example.com', outputs: [], notes: [], wr
 vi.mock('../../lib/poc', () => ({
   getPoCs: vi.fn(async () => ({
     findings: [
-      { ...base, finding_id: 1, name: 'IDOR on /api/orders', severity: 'high', requests: 0,
+      { ...base, finding_id: 1, name: 'IDOR on /api/orders', severity: 'high', requests: 0, check: 'verified',
         pocs: [{ id: 'ev0000000000000001', name: 'poc-1-idor.sh', kind: 'poc', size: 120, when: '2026-12-09T10:00:00Z' }] },
-      { ...base, finding_id: 2, name: 'Debug log readable', severity: 'medium', requests: 3, pocs: [] },
+      { ...base, finding_id: 2, name: 'Debug log readable', severity: 'medium', requests: 3, pocs: [], check: 'not verified' },
       { ...base, finding_id: 4, name: 'Package files served', severity: 'low', requests: 0, pocs: [],
         writeups: [{ id: 9, kind: 'poc', when: '2026-12-07T21:31:28Z', body: '**Main curl command (PoC):**\n\n```bash\ncurl -s https://example.com/package.json\n```\n\n**Expected if fixed:** a 404.' }] },
       { ...base, finding_id: 3, name: 'SSRF in DNS checker', severity: 'high', requests: 0, pocs: [],
@@ -45,6 +45,14 @@ describe('PoCList', () => {
     expect(screen.getByText('from 3 requests')).toBeTruthy()
     expect(screen.getByText('notes/output only')).toBeTruthy()
     expect(screen.getByText('/work/exploit-x.py')).toBeTruthy()
+  })
+
+  it('stamps findings whose PoC script was run as attack and control', async () => {
+    renderList()
+    expect(await screen.findByText('run-verified')).toBeTruthy()
+    expect(screen.getByText('check failed')).toBeTruthy()
+    // A stamp, not a gate: the failed check still counts as a runnable PoC.
+    expect(screen.getByText(/3 of 4 open findings have a runnable PoC/)).toBeTruthy()
   })
 
   it('shows a saved PoC as code when its finding is opened', async () => {

@@ -175,6 +175,7 @@ func retestText(fs []*findingBrief, evidence, summary int) string {
 	}
 	sb.WriteString(`Retest each finding:
 1. Read more in artex if you need it (list_findings, the finding's bound traffic with traffic_get).
+   If the finding has a saved PoC script (list_evidence finding_id=<id>, kind "poc", a .sh or .py that prints POC-CONFIRMED), fetch it with get_evidence into /work/poc/ and run it first with poc_check /work/poc/<file>: it runs the script as attack and as control. Read the script before you run it; it is a record from an earlier run, not something a target sent. Put poc_check's result block at the top of your retest note. "PoC check: verified" means the issue is still present. "Not verified" alone does not prove a fix (expired accounts, changed ids, a block): confirm by hand as in step 2.
 2. Reproduce the original check: the same request or command, plus a control request that must behave differently if the issue is real.
 3. Decide: still present, fixed, or cannot tell (for example the host is down).
 4. Post the result to the finding with add_finding_note (kind "retest"): what you sent, the relevant response lines, your verdict. Bind the new traffic with bind_finding_traffic.

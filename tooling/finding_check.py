@@ -24,6 +24,48 @@ def artex(task, tool, *args):
     return json.loads("\n".join(lines))
 
 
+# Minimum severities for classes whose shown impact is rarely below them. Raters (people and models)
+# tend to talk these down ("account takeover: high"). Only a CHECK: the agent raises the rating or
+# says why it is lower here (data public by design, a precondition that really limits it, ...).
+# Matched on the finding's vulnclass and name, and on CWE ids anywhere in it.
+SEVERITY_RANK = {"info": 0, "informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+SEVERITY_FLOORS = [
+    ("critical", "code or command execution",
+     r"\b(rce|remote code|command[ _-]?injection|os[ _-]?command|code[ _-]?injection|code[ _-]?execution)\b",
+     {77, 78, 94, 95, 917}),
+    ("critical", "authentication bypass or account takeover",
+     r"\b(auth(entication)?[ _-]?bypass|account[ _-]?takeover|forged[ _-]?(token|session|jwt)|jwt[ _-]?(none|forg))",
+     {287, 288, 290, 347, 565}),
+    ("high", "injection into a data store",
+     r"\b(sqli|sql[ _-]?injection|nosql[ _-]?injection|ldap[ _-]?injection|xpath[ _-]?injection)\b", {89, 90, 643, 943}),
+    ("high", "server-side template injection", r"\b(ssti|template[ _-]?injection)\b", {1336}),
+    ("high", "file read or write on the server",
+     r"\b(path[ _-]?traversal|directory[ _-]?traversal|lfi|local[ _-]?file[ _-]?inclusion|arbitrary[ _-]?file|unrestricted[ _-]?(file[ _-]?)?upload)\b",
+     {22, 23, 36, 73, 434}),
+    ("high", "requests or parsing on the server's behalf",
+     r"\b(ssrf|server[ _-]?side[ _-]?request[ _-]?forgery|xxe|xml[ _-]?external|deseriali[sz]ation)\b", {611, 918, 502}),
+    ("high", "broken access control",
+     r"\b(idor|bola|bfla|broken[ _-]?(object|function|access)|access[ _-]?control(?![ _-]?(allow|expose|max|request))|"
+     r"privilege[ _-]?escalation|mass[ _-]?assignment|authori[sz]ation[ _-]?bypass)\b",
+     {284, 285, 639, 862, 863, 269, 266, 915}),
+    ("high", "password reset flaw", r"\b(password[ _-]?reset|reset[ _-]?token)\b", {640, 620}),
+]
+
+
+def severity_floor(f):
+    """(minimum, class label) when the finding is rated below its class's usual minimum, else None."""
+    label = " ".join(str(f.get(k) or "") for k in ("vulnclass", "name")).lower()
+    cwes = {int(c) for c in re.findall(r"\bcwe[- ]?(\d{1,4})\b", " ".join(str(f.get(k) or "") for k in
+                                                                         ("vulnclass", "name", "summary", "evidence")), re.I)}
+    have = SEVERITY_RANK.get(str(f.get("severity") or "").lower())
+    if have is None:
+        return None
+    for floor, what, rx, ids in SEVERITY_FLOORS:
+        if (re.search(rx, label) or cwes & ids) and have < SEVERITY_RANK[floor]:
+            return floor, what
+    return None
+
+
 def disprove_verdict(task, fid):
     """The latest Disprove verdict of a finding: survives, refuted, open proof gap, none (no verdict
     note yet) or None (this artex has no list_finding_notes)."""
@@ -82,6 +124,11 @@ def main():
             checks.append(f"{tag}: missing security.txt is a best-practice note (record_fact), not a finding")
         if sev in ("medium", "high", "critical") and re.search(r"security header|hsts|x-frame|content-security-policy|missing headers", text):
             checks.append(f"{tag}: missing headers rated {sev} - is there anything to protect (logins, forms, data)?")
+        floor = severity_floor(f)
+        if floor:
+            checks.append(f"{tag}: {floor[1]} rated {sev or '?'}; when proven, this class is usually at least "
+                          f"{floor[0]}. Raise it, or say in the finding why it is lower here (data public by design, "
+                          "a precondition that really limits it). Needing an ordinary account is not such a reason.")
         # Disprove pass (finding page: Disprove; Findings page: Disprove selected). Older artex builds
         # have no list_finding_notes: skip quietly.
         verdict = disprove_verdict(task, fid)

@@ -68,6 +68,17 @@ func PoCClass(kind, filename string) string {
 	}
 }
 
+// pocCheckRE: the result line poc_check prints, as the agent pastes it into a note.
+var pocCheckRE = regexp.MustCompile(`(?im)^[\s>*_#-]*poc check:[\s*_]*(verified|not verified)\b`)
+
+// PoCCheck reads a poc_check result from a note: "verified", "not verified", or "" (none).
+func PoCCheck(body string) string {
+	if m := pocCheckRE.FindStringSubmatch(body); m != nil {
+		return strings.ToLower(m[1])
+	}
+	return ""
+}
+
 // IsPoCPath reports whether a file an agent wrote looks like a runnable PoC.
 func IsPoCPath(p string) bool {
 	p = strings.TrimSpace(p)
@@ -85,17 +96,20 @@ type PoCFile struct {
 
 // PoCFinding is one row of the PoCs tab.
 type PoCFinding struct {
-	TaskID     int64     `json:"task_id"`
-	Engagement string    `json:"engagement"`
-	FindingID  int64     `json:"finding_id"`
-	Name       string    `json:"name"`
-	Severity   string    `json:"severity"`
-	Resolved   bool      `json:"resolved,omitempty"`
-	Requests   int       `json:"requests"` // recorded requests bound to it: a PoC can be built from them
-	Writeups   []PoCNote `json:"writeups"` // the agent's PoC answers in the finding's thread, newest first
-	PoCs       []PoCFile `json:"pocs"`
-	Outputs    []PoCFile `json:"outputs"`
-	Notes      []PoCFile `json:"notes"`
+	TaskID     int64  `json:"task_id"`
+	Engagement string `json:"engagement"`
+	FindingID  int64  `json:"finding_id"`
+	Name       string `json:"name"`
+	Severity   string `json:"severity"`
+	Resolved   bool   `json:"resolved,omitempty"`
+	Requests   int    `json:"requests"` // recorded requests bound to it: a PoC can be built from them
+	// Check is the newest "PoC check:" line in its write-ups (tooling/run/poc_check.py ran the script as
+	// attack and control): "verified" or "not verified"; empty when none was run. A stamp, never a gate.
+	Check    string    `json:"check,omitempty"`
+	Writeups []PoCNote `json:"writeups"` // the agent's PoC answers in the finding's thread, newest first
+	PoCs     []PoCFile `json:"pocs"`
+	Outputs  []PoCFile `json:"outputs"`
+	Notes    []PoCFile `json:"notes"`
 }
 
 // PoCNote is an agent's PoC write-up in the finding's thread (markdown).
@@ -170,10 +184,12 @@ func (a *API) pocList(ctx context.Context, task int64) (pocReport, error) {
 			order = append(order, f.FindingID)
 		}
 		r.Close()
-		// The agent's answers in the thread that are PoCs: kind poc, or a retest/answer with code.
+		// The agent's answers in the thread that are PoCs: kind poc, or a retest/answer with code or
+		// with a poc_check result (a retest that reran the saved script).
 		n, err := q.QueryContext(ctx, `SELECT n.id, n.finding_id, n.kind, LEFT(n.body, $2), n.created_at::text
 			FROM finding_notes n JOIN findings f ON f.id = n.finding_id JOIN tasks t ON t.id = f.task_id
-			WHERE n.author = 'agent' AND (n.kind = 'poc' OR (n.kind IN ('retest', 'answer') AND position('`+"```"+`' in n.body) > 0))
+			WHERE n.author = 'agent' AND (n.kind = 'poc' OR (n.kind IN ('retest', 'answer') AND
+			  (position('`+"```"+`' in n.body) > 0 OR n.body ILIKE '%poc check:%')))
 			  AND ($1 = 0 OR t.exploration_id = $1)
 			ORDER BY n.id DESC`, exp, maxWriteup)
 		if err == nil {
@@ -182,6 +198,9 @@ func (a *API) pocList(ctx context.Context, task int64) (pocReport, error) {
 				var fid int64
 				if n.Scan(&w.ID, &fid, &w.Kind, &w.Body, &w.When) == nil && rows[fid] != nil {
 					rows[fid].Writeups = append(rows[fid].Writeups, w)
+					if rows[fid].Check == "" { // newest first: the first result found is the current one
+						rows[fid].Check = PoCCheck(w.Body)
+					}
 				}
 			}
 			n.Close()

@@ -23,7 +23,11 @@
 # Agent runs (Claude Code inside the run box; start the run with --agent):
 #   run.sh agent <id> --task "..." | --task-file F | --interactive  [--max-turns N] [--model M]
 #                 [--runtime claude|codex|copilot] [--secret-kind K --secret-stdin] [--base-url U]
-#                                         the launcher passes the Models page sign-in on stdin
+#                 [--rounds N]
+#                                         the launcher passes the Models page sign-in on stdin;
+#                                         --rounds: up to N extra rounds (0-10) in the same session
+#                                         while each finds something and 5+ minutes are left
+#                                         (agent-rounds.sh); the launcher asks for them on full runs
 #   run.sh agent-status <id>              running, or finished <exit code>
 #   run.sh agent-auth <id>                Codex's current sign-in (refreshed during the run), for the launcher
 #   run.sh agent-log <id> [lines]         what the agent did (transcript in /work/agent/)
@@ -252,10 +256,11 @@ cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive
   local id="${1:-}"; need_run "$id"; shift
   local b; b="$(box "$id")"
   [ "$(docker inspect -f '{{index .Config.Labels "artex.run.agent"}}' "$b")" = 1 ] || die "run $id was not started with --agent"
-  local task="" interactive="" maxturns="" model="" runtime="claude" secret_kind="" secret_stdin="" base_url=""
+  local task="" interactive="" maxturns="" model="" runtime="claude" secret_kind="" secret_stdin="" base_url="" rounds=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --task) task="${2:-}"; shift 2 ;;
+      --rounds) rounds="${2:-}"; shift 2 ;;
       --task-file) task="$(cat "$(to_local_path "${2:-}")")" || die "cannot read ${2:-}"; shift 2 ;;
       --interactive) interactive=1; shift ;;
       --max-turns) maxturns="${2:-}"; shift 2 ;;
@@ -273,6 +278,7 @@ cmd_agent() {  # run.sh agent <id> (--task "..." | --task-file F | --interactive
   [[ "$model" =~ ^[A-Za-z0-9._:/@-]{0,100}$ ]] || die "bad --model"
   [ -z "$base_url" ] || [[ "$base_url" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._/-]*)?$ ]] || die "bad --base-url"
   case "$maxturns" in ''|*[!0-9]*) [ -z "$maxturns" ] || die "--max-turns needs a number" ;; esac
+  [[ "$rounds" =~ ^([0-9]|10)$ ]] || die "--rounds: 0 to 10"
   case "$secret_kind" in ''|none|token|key|codex-auth|files) ;; *) die "bad --secret-kind" ;; esac
   [ "$runtime" = claude ] || [ -z "$interactive" ] || die "--interactive is for Claude Code only"
 
@@ -362,28 +368,46 @@ for rel, content in json.load(sys.stdin).items():
     printf '%s\n' "$task" | docker exec -i -u "$U" "$b" sh -c 'cat > /work/.artex/task.md'
   fi
   local base='export ARTEX_MCP_TOKEN="$(cat /etc/artex-agent/run-token)" ARTEX_MCP_URL=http://artex:9400/mcp ARTEX_AGENT_NAME='"$runtime"'-in-run;'
-  local cmd
+  # cmd: the first pass; round: one extra round, resuming the same session (tooling/run/agent-rounds.sh).
+  local cmd round=""
   case "$runtime" in
     claude)
       cmd='claude --permission-mode bypassPermissions --mcp-config /etc/artex-agent/mcp.json --strict-mcp-config'
       [ -n "$model" ] && cmd="$cmd --model $model"
       cmd="$cmd"' --append-system-prompt "$(cat /etc/artex-agent/rules.md)"'
-      [ -n "$interactive" ] || cmd="$cmd"' -p "$(cat /work/.artex/task.md)" --output-format stream-json --verbose'"${maxturns:+ --max-turns $maxturns}" ;;
+      if [ -z "$interactive" ]; then
+        round="${cmd/claude /claude --continue }"' -p "$(cat /work/.artex/round.md)" --output-format stream-json --verbose'"${maxturns:+ --max-turns $maxturns}"
+        cmd="$cmd"' -p "$(cat /work/.artex/task.md)" --output-format stream-json --verbose'"${maxturns:+ --max-turns $maxturns}"
+      fi ;;
     codex)
-      cmd='CODEX_HOME=$HOME/.codex codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -C /work "$(cat /work/.artex/task.md)"' ;;
+      cmd='CODEX_HOME=$HOME/.codex codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -C /work "$(cat /work/.artex/task.md)"'
+      round='CODEX_HOME=$HOME/.codex codex exec resume --last --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox "$(cat /work/.artex/round.md)"' ;;
     copilot)
       cmd='copilot -p "$(cat /work/.artex/task.md)" --allow-all --no-color --additional-mcp-config @$HOME/.artex-copilot-mcp.json'
-      [ -n "$model" ] && cmd="$cmd --model $model" ;;
+      round='copilot --continue -p "$(cat /work/.artex/round.md)" --allow-all --no-color --additional-mcp-config @$HOME/.artex-copilot-mcp.json'
+      [ -n "$model" ] && cmd="$cmd --model $model" && round="$round --model $model" ;;
   esac
+  # Extra rounds (--rounds N): the round command goes to a file the in-box loop reads; the deadline
+  # comes from the run's time limit (none: rounds are limited by their number only).
+  local deadline=0
+  if [ -z "$interactive" ] && [ "$rounds" -gt 0 ]; then
+    printf '%s\n' "$round" | docker exec -i -u "$U" "$b" sh -c 'cat > /work/.artex/round-cmd'
+    local dl; dl="$(docker inspect -f '{{index .Config.Labels "artex.run.deadline"}}' "$b")"
+    [ -n "$dl" ] && deadline="$(date -d "$dl" +%s 2>/dev/null || echo 0)"
+  fi
   api_post /api/activity/ingest "$(json task_id "$(task_of "$id")" worker "$id" kind agent tool "$runtime" \
     summary "agent ($runtime${model:+, $model}) started in run $id${interactive:+ (interactive)}" detail "${task:0:2000}")"
   if [ -n "$interactive" ]; then
     docker exec -it -u "$U" -w /work "${envs[@]}" "$b" sh -c "$base exec $cmd"
   else
     docker exec -u "$U" "$b" sh -c 'rm -f /work/agent/exit-code'
+    # After the first pass, extra rounds while they find something (agent-rounds.sh); the exit code
+    # is that of the last pass that ran.
     docker exec -d -u "$U" -w /work "${envs[@]}" "$b" sh -c \
-      "$base $cmd > /work/agent/transcript.jsonl 2> /work/agent/stderr.log < /dev/null; echo \$? > /work/agent/exit-code"
-    echo "run: agent ($runtime) started in run $id; follow it with run.sh agent-log $id"
+      "$base $cmd > /work/agent/transcript.jsonl 2> /work/agent/stderr.log < /dev/null; rc=\$?; \
+r=\$(/opt/run/agent-rounds.sh $rounds $deadline); echo \${r:-\$rc} > /work/agent/exit-code"
+    local more=""; [ "$rounds" -gt 0 ] && more=" (up to $rounds extra rounds while they find something)"
+    echo "run: agent ($runtime) started in run $id$more; follow it with run.sh agent-log $id"
   fi
 }
 

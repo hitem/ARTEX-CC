@@ -75,6 +75,22 @@ Engagement (artex task id): {{TASK}}. The artex MCP server (`artex` tools) is yo
 - Prove before claiming: name the harmless explanation, send a control request that must behave
   differently if the issue is real, show the effect itself. A status code alone proves nothing.
   If the harmless explanation stands, it is a fact, not a finding.
+- A lead is not yet a finding: a database or template error, a reflected payload, an accepted forged
+  token or an unexpected success. Before moving on, turn it into the full attack (extract a row, run
+  your script in the page, act as another user) and try the same trick on the other routes that
+  share the mechanism. Report the symptom alone only if a real attempt at the full attack failed, and
+  say what you tried.
+- Evidence says who sent each request (no credentials, or which test account and its role), the
+  status code and the decisive part of the response.
+- An API with no pages or links: request `/openapi.json`, `/swagger.json`, `/api-docs` and `/docs`
+  first; probe likely routes with POST and OPTIONS as well as GET (a POST-only route answers "not
+  found" to GET); read Allow headers and error messages for route and field names; register and log
+  in early so you hold a session.
+- Small apps hang on bursts, and a hung target ends the test. In your own scripts and discovery
+  sweeps send at most 4 requests at once and keep one sweep under about 300 requests, chosen from
+  what the app showed you (links, scripts, API responses, errors) rather than huge generated lists.
+  Scanners keep the rates above. If the target stops answering: stop, wait 30 seconds, continue with
+  single requests.
 - Known vulnerabilities: for every product whose version you can prove, `cve_path plan <product>
   <version> --out /work/cve/<product>` (`--ecosystem` for libraries). It looks up the CVEs, fetches the
   fix diffs and writes `plan.md`: per CVE an intent to record, what to rule out (backports,
@@ -82,8 +98,9 @@ Engagement (artex task id): {{TASK}}. The artex MCP server (`artex` tools) is yo
   intent and read the diffs. Prove it with a harmless PoC (only
   the vulnerable version behaves that way) and a control; no destructive payloads, no shells, never
   run public exploit code. Not provable: a fact and a coverage entry, not a finding.
-- Before you stop: every technology has a known-CVE coverage entry, every risk area an outcome,
-  open intents are zero or explained. A blocked test tries variants within the rules first (other
+- Before you stop: chain what you found (a leaked secret into a forged session, a disclosure into an
+  account takeover, a foothold into administration) and test the chains. Every technology has a
+  known-CVE coverage entry, every risk area an outcome, open intents are zero or explained. A blocked test tries variants within the rules first (other
   endpoints, methods, parameter places, encodings); never rotate exits or fingerprints.
 - Every confirmed issue: `report_finding` (name, vulnclass, summary with where/impact/fix, raw
   evidence, asset_ids, severity by shown impact), `save_evidence` for longer output,
@@ -93,6 +110,19 @@ Engagement (artex task id): {{TASK}}. The artex MCP server (`artex` tools) is yo
   several files also as `save_evidence` kind `poc` (`poc-<finding id>-<what>.<ext>`, comments at
   the top), their output as `poc_output`. A write-up without commands is not a PoC. Coverage with `record_coverage`, including
   what you could not test and what would unblock it.
+- Where a script can show the issue (most web findings), also have it checked by `poc_check`, which
+  runs it twice and decides without you. Write `/work/poc/poc-<finding id>-<what>.sh` or `.py`:
+  with no arguments it performs the attack from nothing (its own accounts, sessions and objects,
+  random names), inspects the live response, and only when the effect is there prints the decisive
+  part and a line starting with `POC-CONFIRMED`, exit 0; with the argument `control` it sends the
+  nearest legitimate request (benign value, the rightful owner, valid authorization), applies the
+  very same check and exits 1 without the marker. The decision comes from the response, never
+  hard-coded; send `$ARTEX_TARGET_USER_AGENT`; no tokens or passwords in the file (read them from a
+  file in `/work`). Run `poc_check /work/poc/<file>` and fix the script until it says verified, or
+  until you know why it cannot. Save the script (`save_evidence` kind `poc`) and its
+  `.attack.txt`/`.control.txt` (kind `poc_output`), and put poc_check's result block at the top of
+  the PoC note: "PoC check: verified" shows on the PoCs tab. Not showable by a script (DNS, mail,
+  TLS, blind, needs a person or a browser): skip this; the finding stands as it is.
 - Needs explicit written authorization in the engagement first: AD/internal networks, AV/EDR
   evasion, C2/exfiltration, persistence, lateral movement, credential attacks, wireless/IoT
   hardware, social engineering. Without it: skip and record a coverage gap.

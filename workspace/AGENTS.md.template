@@ -297,10 +297,16 @@ When asked to test a new target (for example "pentest example.com"):
      proves, how to run it, what to expect); what it printed is kind `poc_output`. A `.md`
      without commands is notes, not a PoC. No tokens or passwords in any of them. The PoCs tab
      shows each finding's PoC and flags findings without one.
+     In a run box, a script that can show the issue also goes through `poc_check <script>`: it
+     runs the script as attack and as `control` and decides without the agent (contract in the
+     run box rules). Its result line `PoC check: verified` at the top of the PoC note shows as
+     run-verified on the PoCs tab. A stamp on top, never a requirement.
    - `asset_ids`: the affected assets (`list_assets`); add them with `insert_assets` first.
    - Severity by real impact on this target, not by checklist: missing hardening headers on a
      static site with no logins or forms is `low`; `Access-Control-Allow-Origin: *` on public
-     content without credentials is not a weakness. Observations with no real risk are facts
+     content without credentials is not a weakness. `finding_check.py` asks you to justify a
+     serious class rated below its usual minimum (proven IDOR, SQL injection, SSRF at least
+     `high`; code execution, authentication bypass at least `critical`). Observations with no real risk are facts
      (`record_fact`), not findings.
 5. Mirror results to `<target-name>/<YYYY-MM-DD>/` in the workspace (`REPORT.md`, `raw/`, `evidence/`, `lists/`, `scripts/`, `artex/` snapshot via `python -I tooling/artex_snapshot.py <task_id> <target-name>/<YYYY-MM-DD>/artex`) plus `<target-name>/README.md` indexing runs. Never overwrite an earlier run's folder.
 6. Retests go in the same engagement; close fixed findings with `resolve_finding` (`remediated`, note = how it was verified) and add a retest section to the report.

@@ -111,6 +111,8 @@ def check_job(job):
     for key, lo, hi in (("task_id", 1, 10**9), ("minutes", 1, 480), ("max_commands", 1, 5000), ("max_turns", 1, 1000)):
         if not isinstance(job.get(key), int) or not lo <= job[key] <= hi:
             problems.append(key)
+    if "rounds" in job and (not isinstance(job["rounds"], int) or not 0 <= job["rounds"] <= 10):
+        problems.append("rounds")
     if job.get("model") and not MODEL_RE.match(job["model"]):
         problems.append("model")
     if job.get("base_url") and not BASE_RE.match(job["base_url"]):
@@ -160,6 +162,8 @@ def start(job):
             args += ["--model", job["model"]]
         if job.get("base_url"):
             args += ["--base-url", job["base_url"]]
+        if job.get("rounds"):  # full runs: extra rounds while they find something (run.sh agent --rounds)
+            args += ["--rounds", str(job["rounds"])]
         r = run_sh(*args, stdin=sec.get("secret", ""), timeout=300)
     finally:
         sec.clear()

@@ -127,3 +127,20 @@ func TestPoCSniff(t *testing.T) {
 		t.Error("a write-up with a code block was not recognised")
 	}
 }
+
+func TestPoCCheck(t *testing.T) {
+	cases := []struct{ body, want string }{
+		{"PoC check: verified\n\n- Script: `poc-3-idor.py`", "verified"},
+		{"**PoC check: not verified**\n- Result: the control run also reported success", "not verified"},
+		{"## Retest\n\nPoC check: Verified", "verified"},
+		{"> PoC check: not verified", "not verified"},
+		{"The PoC check found nothing", ""},
+		{"```bash\ncurl -s https://example.com/\n```", ""},
+		{"Notes. poc check: verified (in the middle of a line)", ""},
+	}
+	for _, c := range cases {
+		if got := PoCCheck(c.body); got != c.want {
+			t.Errorf("PoCCheck(%q) = %q, want %q", c.body, got, c.want)
+		}
+	}
+}

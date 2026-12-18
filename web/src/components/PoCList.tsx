@@ -95,6 +95,17 @@ export function PoCList({ taskId, inPane = false }: { taskId?: number | null; in
                       {!one && <TableCell className="max-w-[12rem] truncate text-xs">#{f.task_id} {f.engagement}</TableCell>}
                       <TableCell>
                         <Badge variant={s.variant}>{s.label}</Badge>
+                        {f.check && (
+                          <Badge
+                            className="ml-1"
+                            variant={f.check === 'verified' ? 'get' : 'medium'}
+                            title={f.check === 'verified'
+                              ? 'poc_check ran the script: the attack showed the effect and the control run did not'
+                              : 'poc_check ran the script and it did not prove the finding (see the write-up)'}
+                          >
+                            {f.check === 'verified' ? 'run-verified' : 'check failed'}
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {[f.notes.length && `${f.notes.length} notes`, f.outputs.length && `${f.outputs.length} output`].filter(Boolean).join(' · ')}
